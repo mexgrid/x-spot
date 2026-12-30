@@ -144,7 +144,7 @@
 
     .stat-box { background: #f8fafc; border: 2px solid #e2e8f0; border-radius: 20px; padding: 12px; box-shadow: 0 4px 0 #cbd5e1; }
     .stat-box small { font-size: 11px; font-weight: 800; color: var(--muted); display: block; }
-    .stat-box strong { font-size: 20px; font-weight: 900; margin-top: 2px; display: block; }
+    .stat-box strong { font-size: 18px; font-weight: 900; margin-top: 2px; display: block; }
 
     .track-card { background: #ffffff; border: 2px solid #bae6fd; border-radius: 22px; padding: 14px; margin-top: 12px; box-shadow: 0 5px 0 #7dd3fc; }
     .bar-wrap { height: 14px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 10px 0 8px; }
@@ -254,6 +254,7 @@
     .pending { background: #fef3c7; color: #92400e; }
     .approved { background: #d1fae5; color: #065f46; }
     .rejected { background: #ffe4e6; color: #9f1239; }
+    .tx-link { display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 900; color: #0284c7; text-decoration: underline; }
 
     footer.nav-foot {
       position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
@@ -290,8 +291,8 @@
       <div class="card" style="text-align:center;">
         <div class="corner-logo" style="margin:0 auto 10px;"><span class="xspot-pill-label">X-Spot</span></div>
         <div class="tri-3d" style="font-size:26px;">X-Spot</div>
-        <div style="font-size:12px; font-weight:800; color:var(--muted); margin:6px 0 16px;">
-          Sign in or Sign up with Google
+        <div style="font-size:12px; font-weight:800; color:var(--muted); margin:6px 0 16px;" id="batchCapacityBanner">
+          Limited Batch Access • Sign in or Sign up with Google
         </div>
         <button class="btn-3d b-google" type="button" onclick="continueWithGoogle()">
           <span class="g-badge">G</span>
@@ -345,12 +346,12 @@
               <span class="chain-pill">BEP-20 (BNB Smart Chain)</span>
               <button class="copy-mini" type="button" onclick="copyDepositAddr()">Copy</button>
             </div>
-            <div class="addr-val" id="depAddressShow">0x7A91BEP20XSPOT00000000000000000000001</div>
+            <div class="addr-val" id="depAddressShow">0xc82F395FFCaF817dda2D1A04f13898807EE2D2F4</div>
           </div>
           <input type="number" id="depAmt" placeholder="Deposit USDT ($5 – $1000)" min="5" max="1000" step="any" />
-          <input type="text" id="depTxId" placeholder="TxID / Hash Code" style="margin-top:8px;" />
+          <input type="text" id="depTxId" placeholder="TxID / Hash Code (Required)" style="margin-top:8px;" />
           <div class="upload">
-            <label for="depShot">Upload Payment Screenshot</label>
+            <label for="depShot">Upload Payment Screenshot (Optional)</label>
             <input type="file" id="depShot" accept="image/*" style="display:none;" onchange="previewShot(this)" />
             <img id="shotPrev" class="shot-prev" alt="Preview" />
           </div>
@@ -566,9 +567,26 @@
         <strong class="tri-3d" style="font-size:16px;">X-Spot Admin Panel</strong>
         <button class="mini" style="background:#0f172a; color:#fff;" onclick="closeAdmin()">Close</button>
       </div>
-      <div class="grid-2" style="margin-top:0; margin-bottom:12px;">
-        <div class="stat-box"><small>Users</small><strong id="admUsers">0</strong></div>
-        <div class="stat-box"><small>Total Pool</small><strong id="admPool">$0</strong></div>
+      <div class="grid-2" style="margin-top:0; margin-bottom:10px;">
+        <div class="stat-box"><small>Users / Cap</small><strong id="admUsers">0 / 200</strong></div>
+        <div class="stat-box"><small>Total Pool</small><strong id="admPool">$0.00</strong></div>
+      </div>
+      <div class="grid-3" style="margin-top:0; margin-bottom:12px;">
+        <div class="mini-stat"><small>Pending Dep</small><strong style="color:#d97706;" id="admPendDep">$0</strong></div>
+        <div class="mini-stat"><small>Approved Dep</small><strong style="color:#059669;" id="admApprDep">$0</strong></div>
+        <div class="mini-stat"><small>Pending WD</small><strong style="color:#dc2626;" id="admPendWd">$0</strong></div>
+      </div>
+
+      <div class="card" style="padding:12px;">
+        <small style="font-weight:900;">Batch User Cap (100–200 Recommended)</small>
+        <input type="number" id="admMaxUsers" min="1" max="5000" step="1" placeholder="200" style="margin-top:6px;" />
+        <button class="mini" style="background:#0f172a; color:#fff; margin-top:8px; padding:8px 14px;" onclick="saveUserCap()">Save User Cap</button>
+      </div>
+
+      <div class="card" style="padding:12px;">
+        <small style="font-weight:900;">Custom Invite Link (No GitHub/io text in share msg)</small>
+        <input type="text" id="admInviteBase" placeholder="https://x-spot.app/join" style="margin-top:6px;" />
+        <button class="mini" style="background:#0284c7; color:#fff; margin-top:8px; padding:8px 14px;" onclick="saveInviteBase()">Save Invite Link</button>
       </div>
 
       <div class="card" style="padding:12px;">
@@ -599,7 +617,7 @@
       </div>
 
       <div class="card" style="padding:12px;">
-        <small style="font-weight:900;">Deposits Approval (Gmail • Name • ID • Hash • Amount • Screenshot)</small>
+        <small style="font-weight:900;">Deposits Approval (Hash + BscScan + Optional Screenshot)</small>
         <div id="admDeps"></div>
       </div>
 
@@ -668,11 +686,12 @@
   <script>
     const DEFAULT_ADMIN_PASS = "1234";
     const DEFAULT_FIREBASE_URL = "https://x-spot-14d25-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const DEFAULT_BEP20_ADDR = "0xc82F395FFCaF817dda2D1A04f13898807EE2D2F4";
+    const DEFAULT_INVITE_BASE = `${window.location.origin}${window.location.pathname}`;
     const MIN_DEP = 5;
     const MAX_DEP = 1000;
     const MIN_WD = 10;
     const DAY_RATIO = { 7: 1.0, 15: 2.2, 30: 4.6 };
-    const XSPOT_INVITE_BASE_URL = `${window.location.origin}${window.location.pathname}`;
 
     let shotData = "";
     let draftAvatarData = "";
@@ -683,6 +702,8 @@
     const seed = {
       adminPasscode: DEFAULT_ADMIN_PASS,
       firebaseDbUrl: DEFAULT_FIREBASE_URL,
+      inviteBaseUrl: DEFAULT_INVITE_BASE,
+      maxUsers: 200,
       nextUserId: 8541,
       usersDirectory: {},
       activeEmail: null,
@@ -691,7 +712,7 @@
       walletBalance: 0,
       withdrawable: 0,
       activeDepositChain: "BEP-20",
-      depositAddresses: { "BEP-20": "0x7A91BEP20XSPOT00000000000000000000001" },
+      depositAddresses: { "BEP-20": DEFAULT_BEP20_ADDR },
       investments: [],
       deposits: [],
       withdrawals: []
@@ -700,10 +721,12 @@
     let db = JSON.parse(localStorage.getItem("xspot_xp_v1")) || seed;
     db.adminPasscode = db.adminPasscode || DEFAULT_ADMIN_PASS;
     db.firebaseDbUrl = db.firebaseDbUrl || DEFAULT_FIREBASE_URL;
+    db.inviteBaseUrl = db.inviteBaseUrl || DEFAULT_INVITE_BASE;
+    db.maxUsers = Math.max(1, Number(db.maxUsers) || 200);
     db.nextUserId = Math.max(8000, Number(db.nextUserId) || 8541);
     db.usersDirectory = db.usersDirectory || {};
     db.activeDepositChain = "BEP-20";
-    db.depositAddresses = { "BEP-20": (db.depositAddresses && db.depositAddresses["BEP-20"]) || seed.depositAddresses["BEP-20"] };
+    db.depositAddresses = { "BEP-20": (db.depositAddresses && db.depositAddresses["BEP-20"]) || DEFAULT_BEP20_ADDR };
 
     (function applyRefFromUrl() {
       const params = new URLSearchParams(window.location.search);
@@ -771,6 +794,8 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             updatedAt: Date.now(),
+            maxUsers: db.maxUsers,
+            inviteBaseUrl: db.inviteBaseUrl,
             nextUserId: db.nextUserId,
             usersDirectory: db.usersDirectory,
             dailyPct: db.dailyPct,
@@ -794,6 +819,8 @@
         if (!res.ok) return;
         const remote = await res.json();
         if (!remote) return;
+        if (remote.maxUsers) db.maxUsers = Math.max(1, Number(remote.maxUsers));
+        if (remote.inviteBaseUrl) db.inviteBaseUrl = remote.inviteBaseUrl;
         if (remote.nextUserId) db.nextUserId = Math.max(db.nextUserId, Number(remote.nextUserId));
         if (remote.usersDirectory) db.usersDirectory = Object.assign({}, db.usersDirectory, remote.usersDirectory);
         if (typeof remote.dailyPct === "number") db.dailyPct = remote.dailyPct;
@@ -810,11 +837,15 @@
     }
 
     function save() { localStorage.setItem("xspot_xp_v1", JSON.stringify(db)); syncToFirebase(); render(); }
-    function toast(msg) { const el = document.getElementById("toast"); el.textContent = msg; el.style.display = "block"; setTimeout(() => (el.style.display = "none"), 2200); }
+    function toast(msg) { const el = document.getElementById("toast"); el.textContent = msg; el.style.display = "block"; setTimeout(() => (el.style.display = "none"), 2400); }
     window.toast = toast;
     function goTab(id) { document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.querySelectorAll(".f-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === id)); document.getElementById(id).classList.add("active"); }
     function setHistFilter(type) { histFilter = type; document.querySelectorAll(".f-pill").forEach(b => b.classList.toggle("active", b.dataset.hist === type)); render(); }
     function toggleLiveCard() { liveCardOpen = !liveCardOpen; document.getElementById("liveStageCard").classList.toggle("open", liveCardOpen); }
+
+    function isBatchFull() {
+      return Object.keys(db.usersDirectory || {}).length >= Number(db.maxUsers || 200);
+    }
 
     function startInvestment() {
       const amt = Number(document.getElementById("invAmount").value);
@@ -846,6 +877,9 @@
       if (db.usersDirectory[cleanEmail]) {
         return toast("Account already exists. Please use SIGN IN.");
       }
+      if (isBatchFull()) {
+        return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
+      }
       const customName = (document.getElementById("authName").value || "").trim();
       const refCode = (document.getElementById("authRefCode").value || "").trim().toUpperCase();
       const numId = Math.max(8000, Number(db.nextUserId) || 8541);
@@ -870,6 +904,9 @@
       if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
       const refCode = (document.getElementById("authRefCode").value || "").trim().toUpperCase();
       if (!db.usersDirectory[cleanEmail]) {
+        if (isBatchFull()) {
+          return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
+        }
         const numId = Math.max(8000, Number(db.nextUserId) || 8541);
         db.nextUserId = numId + 1;
         const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
@@ -954,14 +991,16 @@
     }
 
     function buildWelcomeShareText(code) {
-      const inviteLink = `${XSPOT_INVITE_BASE_URL}?ref=${encodeURIComponent(code)}`;
+      const base = (db.inviteBaseUrl || DEFAULT_INVITE_BASE).trim();
+      const sep = base.includes("?") ? "&" : "?";
+      const inviteLink = `${base}${sep}ref=${encodeURIComponent(code)}`;
       const text = [
         "Welcome to X-Spot Trading & Invest!",
         "Trusted trading profit-sharing platform with flexible cycles:",
         "• 7 Days, 15 Days & 30 Days plans",
         "• 5% base profit formula & clear withdrawal desk",
         `Referral Code: ${code}`,
-        `X-Spot Invite Link: ${inviteLink}`
+        `Join Now: ${inviteLink}`
       ].join("\n");
       return { inviteLink, text };
     }
@@ -1002,6 +1041,8 @@
     function syncAuthUI() {
       const user = currentUser();
       const loggedIn = Boolean(user && user.email);
+      const totalUsers = Object.keys(db.usersDirectory || {}).length;
+      document.getElementById("batchCapacityBanner").textContent = `Batch Limit: ${totalUsers}/${db.maxUsers} • Sign in or Sign up with Google`;
       document.getElementById("authGate").classList.toggle("hidden", loggedIn);
       document.getElementById("appShell").classList.toggle("active", loggedIn);
       document.getElementById("signOutTopBtn").style.display = loggedIn ? "inline-block" : "none";
@@ -1051,7 +1092,7 @@
 
     function syncDepositAddressUI() {
       db.activeDepositChain = "BEP-20";
-      document.getElementById("depAddressShow").textContent = (db.depositAddresses && db.depositAddresses["BEP-20"]) || "Set BEP-20 address in Admin Panel";
+      document.getElementById("depAddressShow").textContent = (db.depositAddresses && db.depositAddresses["BEP-20"]) || DEFAULT_BEP20_ADDR;
     }
     function copyDepositAddr() {
       const addr = (db.depositAddresses && db.depositAddresses["BEP-20"]) || "";
@@ -1087,16 +1128,22 @@
       document.getElementById("invPreview").textContent = `Est. Profit: $${calcProfit(amt, days, db.dailyPct, multX).toFixed(2)} (${days}D • ${multX}X)`;
     }
 
+    function isDuplicateTxid(txid) {
+      const clean = (txid || "").trim().toLowerCase();
+      if (!clean) return false;
+      return db.deposits.some(d => String(d.txid || "").trim().toLowerCase() === clean);
+    }
+
     function submitDeposit() {
       const user = currentUser(); const chain = "BEP-20";
-      const toAddress = (db.depositAddresses && db.depositAddresses["BEP-20"]) || "";
+      const toAddress = (db.depositAddresses && db.depositAddresses["BEP-20"]) || DEFAULT_BEP20_ADDR;
       const amt = Number(document.getElementById("depAmt").value);
       const txid = document.getElementById("depTxId").value.trim();
       if (!amt || amt < MIN_DEP) return toast(`Minimum deposit is $${MIN_DEP}`);
       if (amt > MAX_DEP) return toast(`Maximum single deposit is $${MAX_DEP}`);
       if (!txid) return toast("Enter TxID / Hash");
-      if (!shotData) return toast("Upload screenshot");
-      db.deposits.unshift({ id: Date.now(), uid: user ? formatXpId(user.uid) : "XP8541", name: user ? user.name : "User", email: user ? user.email : "", amt, chain, toAddress, txid, shot: shotData, status: "Pending", date: new Date().toISOString().slice(0, 10) });
+      if (isDuplicateTxid(txid)) return toast("Duplicate TxID blocked");
+      db.deposits.unshift({ id: Date.now(), uid: user ? formatXpId(user.uid) : "XP8541", name: user ? user.name : "User", email: user ? user.email : "", amt, chain, toAddress, txid, shot: shotData || "", status: "Pending", date: new Date().toISOString().slice(0, 10) });
       document.getElementById("depAmt").value = ""; document.getElementById("depTxId").value = ""; document.getElementById("depShot").value = "";
       document.getElementById("shotPrev").style.display = "none"; shotData = "";
       save(); toast("Deposit sent for BEP-20 approval");
@@ -1132,16 +1179,28 @@
         taps = 0;
         const p = prompt("Admin Security Code:");
         if (p === (db.adminPasscode || DEFAULT_ADMIN_PASS)) {
+          document.getElementById("admMaxUsers").value = db.maxUsers || 200;
+          document.getElementById("admInviteBase").value = db.inviteBaseUrl || DEFAULT_INVITE_BASE;
           document.getElementById("admNewPass").value = db.adminPasscode || DEFAULT_ADMIN_PASS;
           document.getElementById("admFirebaseUrl").value = db.firebaseDbUrl || DEFAULT_FIREBASE_URL;
           document.getElementById("admPct").value = db.dailyPct;
           document.getElementById("admMult").value = db.multiplierX || 5;
-          document.getElementById("admAddrBep20").value = (db.depositAddresses && db.depositAddresses["BEP-20"]) || "";
+          document.getElementById("admAddrBep20").value = (db.depositAddresses && db.depositAddresses["BEP-20"]) || DEFAULT_BEP20_ADDR;
           document.getElementById("adminModal").classList.add("open");
         } else if (p !== null) toast("Wrong Security Code");
       }
     });
     function closeAdmin() { document.getElementById("adminModal").classList.remove("open"); }
+    function saveUserCap() {
+      const cap = Number(document.getElementById("admMaxUsers").value);
+      if (!cap || cap < 1 || cap > 5000) return toast("Enter valid user cap (1–5000)");
+      db.maxUsers = Math.round(cap); save(); toast(`User cap set to ${db.maxUsers}`);
+    }
+    function saveInviteBase() {
+      const link = (document.getElementById("admInviteBase").value || "").trim();
+      if (!link) return toast("Enter a valid invite URL");
+      db.inviteBaseUrl = link; save(); toast("Invite link saved");
+    }
     function saveAdminPasscode() { const code = document.getElementById("admNewPass").value.trim(); if (!code || code.length < 4) return toast("Enter at least 4 characters"); db.adminPasscode = code; save(); toast("Admin security code updated"); }
     function saveFirebaseUrl() { db.firebaseDbUrl = document.getElementById("admFirebaseUrl").value.trim() || DEFAULT_FIREBASE_URL; save(); toast(db.firebaseDbUrl ? "Firebase URL connected" : "Firebase URL cleared"); }
     function saveDepositConfig() { const bep = document.getElementById("admAddrBep20").value.trim(); if (!bep) return toast("Enter a valid BEP-20 USDT address"); db.activeDepositChain = "BEP-20"; db.depositAddresses = { "BEP-20": bep }; save(); toast("BEP-20 USDT address saved"); }
@@ -1181,7 +1240,12 @@
       document.getElementById("profTotalInv").textContent = `$${totalInvested.toFixed(2)}`;
 
       const approvedDeposits = db.deposits.filter(d => d.status === "Approved");
+      const pendingDeposits = db.deposits.filter(d => d.status === "Pending");
+      const pendingWithdrawals = db.withdrawals.filter(w => w.status === "Pending");
       const approvedSum = approvedDeposits.reduce((s, d) => s + Number(d.amt || 0), 0);
+      const pendingDepSum = pendingDeposits.reduce((s, d) => s + Number(d.amt || 0), 0);
+      const pendingWdSum = pendingWithdrawals.reduce((s, w) => s + Number(w.amt || 0), 0);
+
       document.getElementById("liveSummarySub").textContent = `$${approvedSum.toFixed(2)}`;
       document.getElementById("liveCountBadge").textContent = `$${approvedSum.toFixed(2)}`;
       document.getElementById("liveCardsList").innerHTML = approvedDeposits.length
@@ -1210,9 +1274,18 @@
         ? histShown.map(h => `<div class="row"><div><strong>${h.t}</strong><div style="font-size:11px; color:var(--muted);">${h.s}</div></div><div style="text-align:right;"><strong>${h.a}</strong><br><span class="tag ${h.st.toLowerCase()}">${h.stLabel}</span></div></div>`).join("")
         : `<div style="font-size:12px; color:var(--muted);">No records yet.</div>`;
 
-      document.getElementById("admUsers").textContent = String(Object.keys(db.usersDirectory).length);
+      document.getElementById("admUsers").textContent = `${Object.keys(db.usersDirectory).length} / ${db.maxUsers}`;
       document.getElementById("admPool").textContent = `$${(db.walletBalance + activeSum + db.withdrawable).toFixed(2)}`;
-      document.getElementById("admDeps").innerHTML = db.deposits.map(d => `<div class="row"><div><strong>$${Number(d.amt).toFixed(2)}</strong><small style="display:block; font-weight:800;">Gmail: ${d.email || "N/A"}</small><small style="display:block; font-weight:800;">Name: ${d.name || "User"} • ID: #${formatXpId(d.uid)}</small><small style="display:block; color:var(--muted);">BEP-20 • Hash/TxID: ${d.txid}</small>${d.shot ? `<img src="${d.shot}" style="width:92px; height:52px; object-fit:cover; border-radius:8px; margin-top:5px; border:1px solid #cbd5e1;" />` : ""}</div><div>${d.status === "Pending" ? `<button class="mini" style="background:#10b981;color:#fff;" onclick="actDep(${d.id},true)">Approve</button><button class="mini" style="background:#e11d48;color:#fff;" onclick="actDep(${d.id},false)">Reject</button>` : `<span class="tag ${d.status.toLowerCase()}">${d.status}</span>`}</div></div>`).join("") || `<small>None</small>`;
+      document.getElementById("admPendDep").textContent = `$${pendingDepSum.toFixed(2)}`;
+      document.getElementById("admApprDep").textContent = `$${approvedSum.toFixed(2)}`;
+      document.getElementById("admPendWd").textContent = `$${pendingWdSum.toFixed(2)}`;
+
+      document.getElementById("admDeps").innerHTML = db.deposits.map(d => {
+        const safeTx = encodeURIComponent(String(d.txid || "").trim());
+        const bscLink = d.txid ? `<a class="tx-link" href="https://bscscan.com/tx/${safeTx}" target="_blank" rel="noopener">Verify on BscScan</a>` : "";
+        return `<div class="row"><div><strong>$${Number(d.amt).toFixed(2)}</strong><small style="display:block; font-weight:800;">Gmail: ${d.email || "N/A"}</small><small style="display:block; font-weight:800;">Name: ${d.name || "User"} • ID: #${formatXpId(d.uid)}</small><small style="display:block; color:var(--muted);">BEP-20 • Hash/TxID: ${d.txid}</small>${bscLink}${d.shot ? `<img src="${d.shot}" style="width:92px; height:52px; object-fit:cover; border-radius:8px; margin-top:5px; border:1px solid #cbd5e1;" />` : ""}</div><div>${d.status === "Pending" ? `<button class="mini" style="background:#10b981;color:#fff;" onclick="actDep(${d.id},true)">Approve</button><button class="mini" style="background:#e11d48;color:#fff;" onclick="actDep(${d.id},false)">Reject</button>` : `<span class="tag ${d.status.toLowerCase()}">${d.status}</span>`}</div></div>`;
+      }).join("") || `<small>None</small>`;
+
       document.getElementById("admWds").innerHTML = db.withdrawals.map(w => {
         const hasEnough = Number(db.withdrawable) >= Number(w.amt);
         const verifyTag = hasEnough ? `<span class="tag approved">Verified OK</span>` : `<span class="tag rejected">Shortfall</span>`;

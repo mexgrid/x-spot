@@ -1,0 +1,1186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>X-Spot</title>
+  <style>
+    :root { --ink: #0f172a; --muted: #475569; --dark: #090d16; --sky: #0ea5e9; --sky-bright: #38bdf8; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", Roboto, system-ui, sans-serif; }
+    body { min-height: 100vh; background: #ffffff; color: var(--ink); padding: 14px 14px 108px; overflow-x: hidden; }
+    .wrap { max-width: 480px; margin: 0 auto; }
+
+    .tri-3d {
+      font-weight: 900; letter-spacing: 0.3px;
+      background: linear-gradient(120deg, #0284c7 0%, #0ea5e9 55%, #10b981 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .num-3d {
+      font-weight: 950; color: #0f172a;
+      text-shadow: 0 2px 0 rgba(14, 165, 233, 0.25), 0 8px 16px rgba(15, 23, 42, 0.14);
+    }
+
+    .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+
+    .xspot-circle-btn {
+      position: relative;
+      width: 66px; height: 66px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 18%, rgba(56, 189, 248, 0.42) 0%, rgba(14, 165, 233, 0.16) 44%, #090d16 74%, #05070d 100%);
+      border: 2px solid rgba(125, 211, 252, 0.75);
+      box-shadow:
+        inset 0 3px 8px rgba(186, 230, 253, 0.45),
+        0 6px 16px rgba(2, 132, 199, 0.22),
+        0 10px 22px rgba(15, 23, 42, 0.24);
+      cursor: pointer; user-select: none; transition: transform 0.12s ease;
+    }
+    .xspot-circle-btn::before {
+      content: "";
+      position: absolute; inset: -4px; border-radius: 50%;
+      background: linear-gradient(180deg, #38bdf8 0%, rgba(56, 189, 248, 0.15) 48%, #090d16 100%);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor; mask-composite: exclude;
+      padding: 2px; pointer-events: none;
+    }
+    .xspot-circle-btn:active { transform: translateY(2px); }
+    .xspot-pill-label {
+      position: relative; z-index: 1;
+      padding: 4px 8px; border-radius: 999px;
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+      box-shadow: 0 2px 6px rgba(2, 132, 199, 0.45);
+      color: #ffffff; font-size: 11px; font-weight: 900; letter-spacing: 0.3px; line-height: 1;
+      white-space: nowrap;
+    }
+
+    .btn-3d {
+      width: 100%; border: none; border-radius: 20px; padding: 15px 18px;
+      font-size: 15px; font-weight: 900; letter-spacing: 0.4px; cursor: pointer;
+      transition: transform 0.1s ease, opacity 0.2s ease;
+    }
+    .btn-3d:active:not(:disabled) { transform: translateY(4px); }
+    .btn-3d:disabled { opacity: 0.6; cursor: not-allowed; }
+    .b-google {
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      background: #ffffff; color: #0f172a; border: 2px solid #cbd5e1;
+      box-shadow: 0 6px 0 #cbd5e1, 0 14px 24px rgba(15, 23, 42, 0.12);
+    }
+    .g-badge {
+      width: 24px; height: 24px; border-radius: 50%;
+      background: conic-gradient(#ef4444 0 90deg, #f59e0b 90deg 180deg, #10b981 180deg 270deg, #2563eb 270deg 360deg);
+      color: #fff; font-size: 13px; font-weight: 900; display: grid; place-items: center;
+    }
+    .b-dep { background: linear-gradient(180deg, #fbbf24, #d97706); color: #0f172a; box-shadow: 0 6px 0 #92400e; }
+    .b-inv { background: linear-gradient(180deg, #38bdf8, #0284c7); color: #fff; box-shadow: 0 6px 0 #0369a1; }
+    .b-wd { background: linear-gradient(180deg, #34d399, #059669); color: #fff; box-shadow: 0 6px 0 #065f46; }
+    .b-claim {
+      padding: 12px 16px; border-radius: 16px; margin-top: 10px;
+      background: linear-gradient(180deg, #f87171, #dc2626); color: #fff;
+      box-shadow: 0 5px 0 #7f1d1d;
+    }
+    .b-claim:disabled { background: #e2e8f0; color: #94a3b8; box-shadow: 0 4px 0 #cbd5e1; cursor: not-allowed; }
+
+    .auth-screen { display: block; padding-top: 16px; }
+    .auth-screen.hidden { display: none; }
+    .app-shell { display: none; }
+    .app-shell.active { display: block; }
+
+    .divider {
+      display: flex; align-items: center; gap: 10px; margin: 14px 0 10px;
+      color: var(--muted); font-size: 11px; font-weight: 900; text-transform: uppercase;
+    }
+    .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: #cbd5e1; }
+
+    .page { display: none; animation: fade 0.2s ease; }
+    .page.active { display: block; }
+    @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+    .card {
+      position: relative;
+      background: #ffffff; border: 2px solid #e2e8f0; border-radius: 26px; padding: 18px; margin-bottom: 14px;
+      box-shadow: 0 6px 0 #e2e8f0, 0 14px 26px rgba(15, 23, 42, 0.07);
+    }
+    .home-summary-card { padding-bottom: 42px; }
+
+    .mid-live-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      margin: 4px 0 14px; padding: 10px 14px; border-radius: 20px;
+      background: #f8fafc; border: 2px solid #cbd5e1; box-shadow: 0 4px 0 #cbd5e1;
+    }
+    .mid-live-btn {
+      border: none; border-radius: 14px; padding: 10px 14px; font-size: 12px; font-weight: 900;
+      background: linear-gradient(180deg, #0f172a, #1e293b); color: #fff;
+      box-shadow: 0 4px 0 #0284c7; cursor: pointer; white-space: nowrap;
+    }
+    .live-stage-card {
+      display: none; margin-bottom: 18px;
+      background: #f8fafc; border: 2px solid #bae6fd; border-radius: 24px; padding: 16px;
+      box-shadow: 0 6px 0 #7dd3fc;
+    }
+    .live-stage-card.open { display: block; }
+    .live-item {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #ffffff; border: 2px solid #e2e8f0; border-radius: 18px; padding: 12px 14px; margin-top: 10px;
+    }
+    .live-pulse { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 900; color: #065f46; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.22); }
+
+    .circle-x-bottom {
+      position: absolute; left: 50%; bottom: -26px; transform: translateX(-50%);
+      width: 66px; height: 66px; border-radius: 50%;
+      background: radial-gradient(circle at 50% 18%, rgba(56, 189, 248, 0.42) 0%, #090d16 74%);
+      border: 2px solid rgba(125, 211, 252, 0.85);
+      box-shadow: 0 8px 18px rgba(2, 132, 199, 0.25), 0 10px 20px rgba(15, 23, 42, 0.22);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 5;
+    }
+    .circle-x-val { font-size: 19px; font-weight: 900; line-height: 1; color: #ffffff; }
+    .circle-x-sub { font-size: 8px; font-weight: 800; color: #bae6fd; letter-spacing: 0.6px; margin-top: 2px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+    .mini-stat { background: #f8fafc; border: 2px solid #e2e8f0; border-radius: 14px; padding: 8px; text-align: center; }
+    .mini-stat small { font-size: 10px; font-weight: 800; color: var(--muted); display: block; }
+    .mini-stat strong { font-size: 15px; font-weight: 900; color: var(--ink); }
+
+    .stat-box { background: #f8fafc; border: 2px solid #e2e8f0; border-radius: 20px; padding: 12px; box-shadow: 0 4px 0 #cbd5e1; }
+    .stat-box small { font-size: 11px; font-weight: 800; color: var(--muted); display: block; }
+    .stat-box strong { font-size: 20px; font-weight: 900; margin-top: 2px; display: block; }
+
+    .track-card { background: #ffffff; border: 2px solid #bae6fd; border-radius: 22px; padding: 14px; margin-top: 12px; box-shadow: 0 5px 0 #7dd3fc; }
+    .bar-wrap { height: 14px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 10px 0 8px; }
+    .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #0284c7, #38bdf8, #10b981); transition: width 0.4s ease; }
+
+    .sel-wrap { position: relative; margin-top: 8px; }
+    select, input[type="number"], input[type="text"], input[type="email"] {
+      width: 100%; padding: 13px 15px; border-radius: 16px; border: 2px solid #cbd5e1;
+      background: #ffffff; color: var(--ink); font-size: 14px; font-weight: 800; outline: none; appearance: none;
+    }
+    .arrow { position: absolute; right: 15px; top: 50%; transform: translateY(-50%); pointer-events: none; font-weight: 900; color: #0284c7; font-size: 17px; }
+
+    .addr-box {
+      margin: 10px 0; background: #f8fafc; border: 2px solid #cbd5e1;
+      border-radius: 16px; padding: 12px; box-shadow: 0 3px 0 #cbd5e1;
+    }
+    .addr-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .chain-pill { font-size: 11px; font-weight: 900; padding: 4px 10px; border-radius: 999px; background: #e0f2fe; color: #0369a1; }
+    .copy-mini { border: none; border-radius: 10px; padding: 6px 11px; font-size: 11px; font-weight: 900; background: #0f172a; color: #fff; cursor: pointer; }
+    .addr-val { font-size: 12px; font-weight: 800; color: var(--ink); word-break: break-all; }
+
+    .fee-box { margin-top: 10px; background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 18px; padding: 12px 14px; box-shadow: 0 4px 0 #cbd5e1; }
+    .fee-line { display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; color: var(--muted); padding: 3px 0; }
+    .fee-line strong { color: var(--ink); }
+
+    .wd-warn-en {
+      margin-top: 12px; background: #fff1f2; border: 2px solid #fecdd3; border-radius: 16px;
+      padding: 11px 13px; font-size: 11px; line-height: 1.45; font-weight: 800; color: #9f1239;
+    }
+
+    .upload { margin-top: 10px; border: 2px dashed #0ea5e9; border-radius: 18px; padding: 13px; text-align: center; background: #f0f9ff; }
+    .upload label { font-size: 13px; font-weight: 900; color: #0369a1; cursor: pointer; display: block; }
+    .shot-prev { display: none; max-width: 100%; max-height: 165px; border-radius: 12px; margin: 10px auto 0; }
+
+    .profile-head { display: flex; align-items: center; gap: 12px; position: relative; }
+    .corner-logo {
+      position: relative;
+      width: 66px; height: 66px; border-radius: 50%; overflow: hidden;
+      background: radial-gradient(circle at 50% 18%, rgba(56, 189, 248, 0.42) 0%, #090d16 74%);
+      border: 2px solid rgba(125, 211, 252, 0.85);
+      box-shadow: 0 6px 16px rgba(2, 132, 199, 0.2), 0 8px 18px rgba(15, 23, 42, 0.22);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+    .corner-logo img { width: 100%; height: 100%; object-fit: cover; display: none; }
+    .profile-user { flex: 1; min-width: 0; }
+    .profile-user h2 {
+      font-size: 19px; font-weight: 900; line-height: 1.2; color: #0f172a;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .profile-email-mini {
+      font-size: 10px; font-weight: 700; color: var(--muted);
+      margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .profile-uid-mini { font-size: 11px; font-weight: 800; color: #0284c7; margin-top: 1px; }
+
+    .more-wrap { position: relative; flex-shrink: 0; }
+    .more-btn {
+      width: 36px; height: 36px; border-radius: 50%;
+      border: 2px solid #cbd5e1; background: #f8fafc; color: var(--ink);
+      font-size: 18px; font-weight: 900; cursor: pointer; display: grid; place-items: center;
+    }
+    .more-menu {
+      display: none; position: absolute; right: 0; top: 42px; min-width: 150px;
+      background: #ffffff; border: 2px solid #cbd5e1; border-radius: 16px;
+      box-shadow: 0 12px 24px rgba(15, 23, 42, 0.16); padding: 6px; z-index: 30;
+    }
+    .more-menu.open { display: block; }
+    .more-item {
+      width: 100%; text-align: left; border: none; background: transparent;
+      padding: 10px 12px; border-radius: 11px; font-size: 12px; font-weight: 800;
+      color: var(--ink); cursor: pointer;
+    }
+    .more-item:hover { background: #f0f9ff; color: #0369a1; }
+
+    .ref-row { display: flex; gap: 8px; margin-top: 8px; }
+    .share-btn {
+      border: none; border-radius: 16px; padding: 0 16px; font-size: 13px; font-weight: 900;
+      background: linear-gradient(180deg, #38bdf8, #0284c7); color: #fff;
+      box-shadow: 0 5px 0 #0369a1; cursor: pointer; white-space: nowrap;
+    }
+    .share-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .share-app-btn {
+      display: block; text-align: center; text-decoration: none;
+      border-radius: 14px; padding: 11px 12px; font-size: 12px; font-weight: 900; color: #fff;
+      border: none; cursor: pointer;
+    }
+    .share-msg-box { white-space: pre-line; font-size: 12px; line-height: 1.5; font-weight: 700; color: var(--ink); }
+    .ref-slab {
+      margin-top: 8px; background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 16px;
+      padding: 10px 12px; font-size: 11px; font-weight: 800; color: var(--muted); line-height: 1.5;
+    }
+    .ref-status { margin-top: 8px; font-size: 12px; font-weight: 800; color: #047857; }
+
+    .signal { display: flex; align-items: center; gap: 9px; background: #f0fdf4; border: 2px solid #86efac; padding: 12px 14px; border-radius: 18px; margin-top: 14px; font-size: 13px; font-weight: 900; color: #166534; }
+    .pulse { width: 11px; height: 11px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 6px rgba(22, 163, 74, 0.22); }
+
+    .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 6px; }
+    .f-pill {
+      border: 2px solid #cbd5e1; background: #f8fafc; color: var(--muted);
+      border-radius: 999px; padding: 5px 11px; font-size: 11px; font-weight: 900; cursor: pointer;
+    }
+    .f-pill.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 11px 0; border-bottom: 1px dashed #cbd5e1; }
+    .row:last-child { border-bottom: none; }
+    .tag { font-size: 10px; font-weight: 900; padding: 3px 9px; border-radius: 999px; }
+    .pending { background: #fef3c7; color: #92400e; }
+    .approved { background: #d1fae5; color: #065f46; }
+    .rejected { background: #ffe4e6; color: #9f1239; }
+
+    footer.nav-foot {
+      position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
+      width: calc(100% - 24px); max-width: 480px; background: #ffffff; border: 2px solid #e2e8f0;
+      border-radius: 26px; padding: 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      z-index: 40; box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16);
+    }
+    .f-btn { border: none; border-radius: 18px; padding: 8px 4px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 900; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
+    .f-btn .ico { width: 28px; height: 28px; border-radius: 50%; background: var(--dark); color: #fff; display: grid; place-items: center; font-size: 12px; }
+    .f-btn.active[data-tab="walletTab"] { background: #0284c7; color: #fff; }
+    .f-btn.active[data-tab="depositTab"] { background: #d97706; color: #fff; }
+    .f-btn.active[data-tab="withdrawTab"] { background: #059669; color: #fff; }
+    .f-btn.active[data-tab="profileTab"] { background: #0f172a; color: #fff; }
+
+    .modal-bg { position: fixed; inset: 0; background: rgba(9, 13, 22, 0.72); display: none; align-items: center; justify-content: center; z-index: 60; padding: 16px; }
+    .modal-bg.open { display: flex; }
+    .modal { width: 100%; max-width: 460px; max-height: 86vh; overflow-y: auto; background: #ffffff; border: 2px solid #cbd5e1; border-radius: 26px; padding: 16px; }
+    .mini { border: none; border-radius: 10px; padding: 6px 10px; font-size: 11px; font-weight: 900; cursor: pointer; margin-left: 4px; }
+    .toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); background: var(--dark); color: #fff; font-weight: 900; font-size: 12px; padding: 9px 16px; border-radius: 999px; display: none; z-index: 100; }
+  </style>
+</head>
+<body>
+  <div class="toast" id="toast">Updated</div>
+
+  <div class="wrap">
+    <div class="top-bar">
+      <div class="xspot-circle-btn" id="adminTrigger" title="Tap 5 times for Admin">
+        <span class="xspot-pill-label">X-Spot</span>
+      </div>
+      <button class="copy-mini" id="signOutTopBtn" style="display:none;" onclick="signOutGoogle()">Sign Out</button>
+    </div>
+
+    <section id="authGate" class="auth-screen">
+      <div class="card" style="text-align:center;">
+        <div class="corner-logo" style="margin:0 auto 10px;"><span class="xspot-pill-label">X-Spot</span></div>
+        <div class="tri-3d" style="font-size:26px;">X-Spot</div>
+        <div style="font-size:12px; font-weight:800; color:var(--muted); margin:6px 0 16px;">
+          Sign in or Sign up with Google
+        </div>
+        <button class="btn-3d b-google" type="button" onclick="continueWithGoogle()">
+          <span class="g-badge">G</span>
+          <span>Continue with Google</span>
+        </button>
+        <div class="divider">or sign up with Name & Gmail</div>
+        <input type="text" id="authName" placeholder="Your Full Name" autocomplete="name" />
+        <input type="email" id="authGmail" placeholder="Enter your Gmail (example@gmail.com)" autocomplete="email" style="margin-top:8px;" />
+        <input type="text" id="authRefCode" placeholder="Referral Code (e.g. XP8541)" style="margin-top:8px;" />
+        <button class="btn-3d b-inv" type="button" style="margin-top:10px;" onclick="submitGmailAuth()">
+          SIGN UP / SIGN IN WITH GMAIL
+        </button>
+      </div>
+    </section>
+
+    <div id="appShell" class="app-shell">
+      <section id="walletTab" class="page active">
+        <div class="card home-summary-card">
+          <div class="tri-3d" style="font-size:13px;">WALLET • MINING & INVEST</div>
+          <div class="num-3d" style="font-size:38px; margin:4px 0;" id="homeAsset">$0.00</div>
+          <div class="grid-3">
+            <div class="mini-stat"><small>Mining Active</small><strong class="tri-3d" id="homeActiveCount">0</strong></div>
+            <div class="mini-stat"><small>Total Invested</small><strong style="color:#0284c7;" id="homeInvested">$0.00</strong></div>
+            <div class="mini-stat"><small>Est. Profit</small><strong style="color:#059669;" id="homeProfit">$0.00</strong></div>
+          </div>
+          <div class="circle-x-bottom" id="homeMultiplierCircle">
+            <span class="circle-x-val" id="homeXVal">5X</span>
+            <span class="circle-x-sub">POOL X</span>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:34px;">
+          <div class="tri-3d" style="font-size:16px;">ACTIVE MINING CYCLES (7D / 15D / 30D)</div>
+          <div id="homeBars"></div>
+        </div>
+      </section>
+
+      <section id="depositTab" class="page">
+        <div class="card">
+          <div class="tri-3d" style="font-size:18px;">USDT DEPOSIT (BEP-20)</div>
+          <div style="font-size:12px; font-weight:800; color:var(--muted); margin:6px 0 6px;">
+            Min $5 • Max $1,000 per deposit • BNB Smart Chain only
+          </div>
+          <div class="addr-box">
+            <div class="addr-top">
+              <span class="chain-pill">BEP-20 (BNB Smart Chain)</span>
+              <button class="copy-mini" type="button" onclick="copyDepositAddr()">Copy</button>
+            </div>
+            <div class="addr-val" id="depAddressShow">0x7A91BEP20XSPOT00000000000000000000001</div>
+          </div>
+          <input type="number" id="depAmt" placeholder="Deposit USDT ($5 – $1000)" min="5" max="1000" step="any" />
+          <input type="text" id="depTxId" placeholder="TxID / Hash Code" style="margin-top:8px;" />
+          <div class="upload">
+            <label for="depShot">Upload Payment Screenshot</label>
+            <input type="file" id="depShot" accept="image/*" style="display:none;" onchange="previewShot(this)" />
+            <img id="shotPrev" class="shot-prev" alt="Preview" />
+          </div>
+          <button class="btn-3d b-dep" style="margin-top:12px;" onclick="submitDeposit()">SUBMIT DEPOSIT</button>
+        </div>
+
+        <div class="mid-live-bar">
+          <div>
+            <div style="font-size:12px; font-weight:900;" class="tri-3d">LIVE DEPOSITS</div>
+            <div style="font-size:14px; font-weight:900; color:#0f172a;" id="liveSummarySub">$0.00</div>
+          </div>
+          <button class="mid-live-btn" type="button" onclick="toggleLiveCard()">LIVE PAGE</button>
+        </div>
+
+        <div class="live-stage-card open" id="liveStageCard">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong class="tri-3d" style="font-size:14px;">APPROVED DEPOSIT FEED</strong>
+            <span class="chain-pill" id="liveCountBadge">$0.00</span>
+          </div>
+          <div id="liveCardsList"></div>
+        </div>
+
+        <div class="card" style="margin-top:26px;">
+          <div class="tri-3d" style="font-size:18px;">INVEST PLAN</div>
+          <div class="grid-2">
+            <div>
+              <small style="font-weight:800; color:var(--muted);">Amount ($)</small>
+              <div class="sel-wrap">
+                <select id="invAmount" onchange="updateInvPreview()">
+                  <option value="5">$5</option>
+                  <option value="10">$10</option>
+                  <option value="25">$25</option>
+                  <option value="50">$50</option>
+                  <option value="100">$100</option>
+                  <option value="200">$200</option>
+                  <option value="500">$500</option>
+                  <option value="1000">$1000</option>
+                  <option value="1500">$1500</option>
+                  <option value="2000">$2000</option>
+                </select>
+                <span class="arrow">▾</span>
+              </div>
+            </div>
+            <div>
+              <small style="font-weight:800; color:var(--muted);">Duration (Days)</small>
+              <div class="sel-wrap">
+                <select id="invDays" onchange="updateInvPreview()">
+                  <option value="7">7 Days</option>
+                  <option value="15">15 Days</option>
+                  <option value="30">30 Days</option>
+                </select>
+                <span class="arrow">▾</span>
+              </div>
+            </div>
+          </div>
+          <div style="font-size:12px; font-weight:900; color:#0369a1; margin:10px 0;" id="invPreview">Est. Profit: $8.75 (7D • 5X)</div>
+          <button class="btn-3d b-inv" onclick="startInvestment()">INVEST NOW</button>
+        </div>
+      </section>
+
+      <section id="withdrawTab" class="page">
+        <div class="card">
+          <div class="tri-3d" style="font-size:18px;">WITHDRAWAL DESK</div>
+          <div class="num-3d" style="font-size:36px; margin:6px 0 12px;" id="wdReady">$0.00</div>
+          <small style="font-weight:800; color:var(--muted);">Select Network Chain</small>
+          <div class="sel-wrap">
+            <select id="wdChain">
+              <option value="BEP-20">BEP-20 (BNB Smart Chain)</option>
+              <option value="TRC-20">TRC-20 (Tron)</option>
+              <option value="Ethereum">Ethereum (ERC-20)</option>
+            </select>
+            <span class="arrow">▾</span>
+          </div>
+          <input type="number" id="wdAmt" placeholder="Amount to withdraw (Min $10 USDT)" min="10" step="any" style="margin-top:8px;" oninput="updateWdFee()" />
+          <input type="text" id="wdDest" placeholder="Paste exact copied wallet address" style="margin-top:8px;" />
+          <div class="fee-box">
+            <div class="fee-line"><span>Minimum Withdraw</span><strong>$10.00 USDT</strong></div>
+            <div class="fee-line"><span>Processing Time</span><strong>Minimum 24 Hours</strong></div>
+            <div class="fee-line"><span>Withdraw Fee (0.5%, min $0.25)</span><strong style="color:#dc2626;" id="wdFeeText">$0.25 USDT</strong></div>
+            <div class="fee-line"><span>You Will Receive</span><strong style="color:#059669;" id="wdNetText">$0.00 USDT</strong></div>
+          </div>
+          <button class="btn-3d b-wd" style="margin-top:12px;" onclick="submitWithdraw()">WITHDRAW NOW</button>
+          <div class="wd-warn-en">
+            PROCESSING TIME: Minimum 24 hours required for admin verification and approval. Withdrawals are NOT instant. Always copy and paste your exact real wallet address matching the selected network chain (BEP-20, TRC-20, or Ethereum).
+          </div>
+        </div>
+      </section>
+
+      <section id="profileTab" class="page">
+        <div class="card">
+          <div class="profile-head">
+            <div class="corner-logo">
+              <img id="profAvatarImg" alt="Profile Photo" />
+              <span id="profAvatarText" class="xspot-pill-label">X-Spot</span>
+            </div>
+            <div class="profile-user">
+              <h2 id="profName">User</h2>
+              <div class="profile-email-mini" id="profEmailMini">member.xspot@gmail.com</div>
+              <div class="profile-uid-mini" id="profUidMini">id #XP8541</div>
+            </div>
+            <div class="more-wrap">
+              <button class="more-btn" type="button" aria-label="More options" onclick="toggleMoreMenu(event)">⋮</button>
+              <div class="more-menu" id="profileMoreMenu">
+                <button class="more-item" type="button" onclick="openEditProfile()">Edit Profile</button>
+              </div>
+            </div>
+          </div>
+          <div class="signal"><span class="pulse"></span><span id="pkgSignal">Signal: No Active Package</span></div>
+          <div class="grid-3">
+            <div class="mini-stat"><small>Active Inv</small><strong id="profActiveInv">$0.00</strong></div>
+            <div class="mini-stat"><small>Claimed Inv</small><strong id="profClaimedInv">$0.00</strong></div>
+            <div class="mini-stat"><small>Total Inv</small><strong style="color:#0284c7;" id="profTotalInv">$0.00</strong></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div class="tri-3d" style="font-size:16px;">MONTHLY REFERRAL SLAB</div>
+            <span class="chain-pill" id="refSlabBadge">0% Slab</span>
+          </div>
+          <div class="ref-row">
+            <input type="text" id="refCodeBox" readonly value="XP8541" />
+            <button class="share-btn" type="button" onclick="shareReferral()">Share</button>
+          </div>
+          <div class="grid-4">
+            <div class="mini-stat"><small>Total</small><strong id="refTotalCount">0</strong></div>
+            <div class="mini-stat"><small>Active</small><strong style="color:#059669;" id="refActiveCount">0</strong></div>
+            <div class="mini-stat"><small>Inactive</small><strong style="color:#dc2626;" id="refInactiveCount">0</strong></div>
+            <div class="mini-stat"><small>Active $</small><strong id="refActivePool">$0</strong></div>
+          </div>
+          <div class="ref-slab">
+            Slabs (Active Pool): $1–$49 = 1% • $50–$149 = 2% • $150–$499 = 3% • $500–$1,000 = 5%
+          </div>
+          <div class="ref-row">
+            <input type="email" id="refFriendEmail" placeholder="Friend's Gmail" />
+            <input type="number" id="refFriendInvest" placeholder="Invest ($)" min="1" max="1000" step="any" style="max-width:112px;" />
+            <button class="copy-mini" type="button" style="padding:0 12px; border-radius:16px;" onclick="addReferralMember()">Add</button>
+          </div>
+          <div class="fee-box" style="margin-top:8px;">
+            <div class="fee-line"><span>Current Month Pool</span><strong id="refMonthPoolText">$0.00</strong></div>
+            <div class="fee-line"><span>Monthly Slab Bonus</span><strong style="color:#059669;" id="refMonthBonusText">$0.00 USDT</strong></div>
+          </div>
+          <button class="btn-3d b-inv" id="refClaimBtn" type="button" style="margin-top:10px; padding:12px 16px;" onclick="claimMonthlySlab()">
+            CLAIM MONTHLY SLAB
+          </button>
+          <div class="ref-status" id="refStatusText">Add referrals and toggle Active/Inactive to build your monthly slab.</div>
+          <div id="refList" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="tri-3d" style="font-size:16px; margin-bottom:4px;">INVESTMENT, DEPOSIT & WITHDRAW HISTORY</div>
+          <div class="filter-pills">
+            <button class="f-pill active" data-hist="ALL" onclick="setHistFilter('ALL')">All</button>
+            <button class="f-pill" data-hist="INVEST" onclick="setHistFilter('INVEST')">Invest</button>
+            <button class="f-pill" data-hist="DEPOSIT" onclick="setHistFilter('DEPOSIT')">Deposit</button>
+            <button class="f-pill" data-hist="WITHDRAW" onclick="setHistFilter('WITHDRAW')">Withdraw</button>
+          </div>
+          <div id="histList"></div>
+        </div>
+      </section>
+
+      <footer class="nav-foot">
+        <button class="f-btn active" data-tab="walletTab" onclick="goTab('walletTab')"><span class="ico">◈</span>Wallet</button>
+        <button class="f-btn" data-tab="depositTab" onclick="goTab('depositTab')"><span class="ico">⬇</span>Deposit</button>
+        <button class="f-btn" data-tab="withdrawTab" onclick="goTab('withdrawTab')"><span class="ico">⬆</span>Withdraw</button>
+        <button class="f-btn" data-tab="profileTab" onclick="goTab('profileTab')"><span class="ico">◎</span>Profile</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="shareModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong class="tri-3d" style="font-size:16px;">X-Spot Invite & Share</strong>
+        <button class="mini" style="background:#0f172a; color:#fff;" onclick="closeShareModal()">Close</button>
+      </div>
+      <div class="addr-box" style="margin-top:0;">
+        <div class="share-msg-box" id="shareLinkPreview"></div>
+      </div>
+      <div class="share-grid">
+        <a id="shareWaBtn" class="share-app-btn" style="background:#16a34a;" target="_blank" rel="noopener">WhatsApp</a>
+        <a id="shareTgBtn" class="share-app-btn" style="background:#0284c7;" target="_blank" rel="noopener">Telegram</a>
+        <a id="shareXBtn" class="share-app-btn" style="background:#0f172a;" target="_blank" rel="noopener">X / Twitter</a>
+        <button class="share-app-btn" style="background:#0284c7;" type="button" onclick="copyShareLinkOnly()">Copy Message</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="editProfileModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong class="tri-3d" style="font-size:16px;">Edit Profile</strong>
+        <button class="mini" style="background:#0f172a; color:#fff;" onclick="closeEditProfile()">Close</button>
+      </div>
+      <div class="card" style="padding:12px; margin-bottom:0;">
+        <small style="font-weight:900; color:var(--muted);">Auto ID Number</small>
+        <input type="text" id="editUidDisplay" readonly style="margin-top:6px; background:#f8fafc;" />
+        <small style="font-weight:900; color:var(--muted); display:block; margin-top:10px;">Display Name</small>
+        <input type="text" id="editNameInput" placeholder="Enter your name" style="margin-top:6px;" />
+        <div class="upload">
+          <label for="editAvatarFile">Choose Profile Picture</label>
+          <input type="file" id="editAvatarFile" accept="image/*" style="display:none;" onchange="previewAvatar(this)" />
+          <img id="editAvatarPrev" class="shot-prev" alt="Avatar Preview" />
+        </div>
+        <button class="btn-3d b-inv" type="button" style="margin-top:12px;" onclick="saveProfileEdit()">SAVE PROFILE</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="adminModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong class="tri-3d" style="font-size:16px;">X-Spot Admin Panel</strong>
+        <button class="mini" style="background:#0f172a; color:#fff;" onclick="closeAdmin()">Close</button>
+      </div>
+      <div class="grid-2" style="margin-top:0; margin-bottom:12px;">
+        <div class="stat-box"><small>Users</small><strong id="admUsers">0</strong></div>
+        <div class="stat-box"><small>Total Pool</small><strong id="admPool">$0</strong></div>
+      </div>
+
+      <div class="card" style="padding:12px;">
+        <small style="font-weight:900;">Change Admin Security Code</small>
+        <input type="text" id="admNewPass" placeholder="New security code (e.g. 9482)" style="margin-top:6px;" />
+        <button class="mini" style="background:#0f172a; color:#fff; margin-top:8px; padding:8px 14px;" onclick="saveAdminPasscode()">Update Security Code</button>
+      </div>
+
+      <div class="card" style="padding:12px;">
+        <small style="font-weight:900;">Firebase Realtime Database URL</small>
+        <input type="text" id="admFirebaseUrl" placeholder="https://x-spot-14d25-default-rtdb.asia-southeast1.firebasedatabase.app" style="margin-top:6px;" />
+        <button class="mini" style="background:#d97706; color:#fff; margin-top:8px; padding:8px 14px;" onclick="saveFirebaseUrl()">Connect Firebase</button>
+      </div>
+
+      <div class="card" style="padding:12px;">
+        <small style="font-weight:900;">BEP-20 (BNB Smart Chain) USDT Deposit Address</small>
+        <input type="text" id="admAddrBep20" placeholder="Enter BEP-20 USDT Address" style="margin-top:8px;" />
+        <button class="mini" style="background:#059669; color:#fff; margin-top:8px; padding:8px 14px;" onclick="saveDepositConfig()">Save BEP-20 Address</button>
+      </div>
+
+      <div class="card" style="padding:12px;">
+        <small style="font-weight:900;">Base Profit % & Multiplier X</small>
+        <div class="grid-2" style="margin-top:6px;">
+          <input type="number" id="admPct" step="0.5" min="0" max="100" placeholder="Base %" />
+          <input type="number" id="admMult" step="0.5" min="1" max="50" placeholder="Multiplier X" />
+        </div>
+        <button class="mini" style="background:#0284c7; color:#fff; margin-top:8px; padding:8px 14px;" onclick="saveAdminRates()">Save Rates</button>
+      </div>
+
+      <div class="card" style="padding:12px;">
+        <small style="font-weight:900;">Deposits Approval (Gmail • Name • ID • Hash • Amount • Screenshot)</small>
+        <div id="admDeps"></div>
+      </div>
+
+      <div class="card" style="padding:12px;">
+        <small style="font-weight:900;">Withdrawals Verification (Min 24h Approval)</small>
+        <div id="admWds"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-analytics.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCPmxQqEh3LugZybHcMW0qUwAhRmYqyM9I",
+      authDomain: "x-spot-14d25.firebaseapp.com",
+      databaseURL: "https://x-spot-14d25-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "x-spot-14d25",
+      storageBucket: "x-spot-14d25.firebasestorage.app",
+      messagingSenderId: "543031449692",
+      appId: "1:543031449692:web:75806cc5e9b2111ba6ae99",
+      measurementId: "G-J6E9SV0RTY"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    try { getAnalytics(app); } catch (_) {}
+    const auth = getAuth(app);
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+
+    window._xspotGoogleSignIn = async () => {
+      try {
+        const res = await signInWithPopup(auth, provider);
+        if (res && res.user && window.handleFirebaseUser) window.handleFirebaseUser(res.user);
+      } catch (err) {
+        if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+          await signInWithRedirect(auth, provider);
+        } else if (err && err.code !== "auth/popup-closed-by-user") {
+          if (window.toast) window.toast("Google Sign-In error: " + (err.message || err.code));
+        }
+      }
+    };
+    window._xspotGoogleSignOut = async () => {
+      try { await signOut(auth); } catch (_) {}
+    };
+
+    getRedirectResult(auth).then((res) => {
+      if (res && res.user && window.handleFirebaseUser) window.handleFirebaseUser(res.user);
+    }).catch(() => {});
+
+    onAuthStateChanged(auth, (user) => {
+      if (user && window.handleFirebaseUser) window.handleFirebaseUser(user);
+    });
+  </script>
+
+  <script>
+    const DEFAULT_ADMIN_PASS = "1234";
+    const DEFAULT_FIREBASE_URL = "https://x-spot-14d25-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const MIN_DEP = 5;
+    const MAX_DEP = 1000;
+    const MIN_WD = 10;
+    const DAY_RATIO = { 7: 1.0, 15: 2.2, 30: 4.6 };
+    const XSPOT_INVITE_BASE_URL = `${window.location.origin}${window.location.pathname}`;
+
+    let shotData = "";
+    let draftAvatarData = "";
+    let liveCardOpen = true;
+    let histFilter = "ALL";
+    let lastSharePayload = { code: "XP8541", link: "", text: "" };
+
+    const seed = {
+      adminPasscode: DEFAULT_ADMIN_PASS,
+      firebaseDbUrl: DEFAULT_FIREBASE_URL,
+      nextUserId: 8541,
+      usersDirectory: {},
+      activeEmail: null,
+      dailyPct: 5,
+      multiplierX: 5,
+      walletBalance: 0,
+      withdrawable: 0,
+      activeDepositChain: "BEP-20",
+      depositAddresses: { "BEP-20": "0x7A91BEP20XSPOT00000000000000000000001" },
+      investments: [],
+      deposits: [],
+      withdrawals: []
+    };
+
+    let db = JSON.parse(localStorage.getItem("xspot_xp_v1")) || seed;
+    db.adminPasscode = db.adminPasscode || DEFAULT_ADMIN_PASS;
+    db.firebaseDbUrl = db.firebaseDbUrl || DEFAULT_FIREBASE_URL;
+    db.nextUserId = Math.max(8000, Number(db.nextUserId) || 8541);
+    db.usersDirectory = db.usersDirectory || {};
+    db.activeDepositChain = "BEP-20";
+    db.depositAddresses = { "BEP-20": (db.depositAddresses && db.depositAddresses["BEP-20"]) || seed.depositAddresses["BEP-20"] };
+
+    (function applyRefFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      const ref = (params.get("ref") || "").trim().toUpperCase();
+      if (ref) { const box = document.getElementById("authRefCode"); if (box) box.value = ref; }
+    })();
+
+    document.addEventListener("click", () => {
+      const menu = document.getElementById("profileMoreMenu");
+      if (menu) menu.classList.remove("open");
+    });
+
+    function toggleMoreMenu(e) {
+      e.stopPropagation();
+      document.getElementById("profileMoreMenu").classList.toggle("open");
+    }
+
+    function compressImageDataUrl(dataUrl, maxDim, quality, callback) {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(maxDim / img.width, maxDim / img.height, 1);
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        callback(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => callback(dataUrl);
+      img.src = dataUrl;
+    }
+
+    function formatXpId(numOrStr) {
+      const raw = String(numOrStr || "").replace(/^XP/i, "");
+      return `XP${raw || "8541"}`;
+    }
+    function currentMonthKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    }
+    function currentUser() {
+      if (!db.activeEmail) return null;
+      const u = db.usersDirectory[db.activeEmail];
+      if (!u) return null;
+      u.referrals = Array.isArray(u.referrals) ? u.referrals : [];
+      u.claimedMonths = Array.isArray(u.claimedMonths) ? u.claimedMonths : [];
+      return u;
+    }
+    function calcPoolSlab(activePool) {
+      const pool = Math.min(1000, Math.max(0, Number(activePool) || 0));
+      if (pool <= 0) return { rate: 0, bonus: 0, label: "0% Slab" };
+      if (pool < 50) return { rate: 1, bonus: pool * 0.01, label: "1% Slab ($1–$49)" };
+      if (pool < 150) return { rate: 2, bonus: pool * 0.02, label: "2% Slab ($50–$149)" };
+      if (pool < 500) return { rate: 3, bonus: pool * 0.03, label: "3% Slab ($150–$499)" };
+      return { rate: 5, bonus: pool * 0.05, label: "5% Slab ($500–$1,000)" };
+    }
+
+    async function syncToFirebase() {
+      const url = (db.firebaseDbUrl || DEFAULT_FIREBASE_URL).trim().replace(/\/+$/, "");
+      if (!url) return;
+      try {
+        await fetch(`${url}/xspot_state.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            updatedAt: Date.now(),
+            nextUserId: db.nextUserId,
+            usersDirectory: db.usersDirectory,
+            dailyPct: db.dailyPct,
+            multiplierX: db.multiplierX,
+            walletBalance: db.walletBalance,
+            withdrawable: db.withdrawable,
+            depositAddresses: db.depositAddresses,
+            deposits: db.deposits,
+            withdrawals: db.withdrawals,
+            investments: db.investments
+          })
+        });
+      } catch (_) {}
+    }
+
+    async function loadFromFirebase() {
+      const url = (db.firebaseDbUrl || DEFAULT_FIREBASE_URL).trim().replace(/\/+$/, "");
+      if (!url) return;
+      try {
+        const res = await fetch(`${url}/xspot_state.json`);
+        if (!res.ok) return;
+        const remote = await res.json();
+        if (!remote) return;
+        if (remote.nextUserId) db.nextUserId = Math.max(db.nextUserId, Number(remote.nextUserId));
+        if (remote.usersDirectory) db.usersDirectory = Object.assign({}, db.usersDirectory, remote.usersDirectory);
+        if (typeof remote.dailyPct === "number") db.dailyPct = remote.dailyPct;
+        if (typeof remote.multiplierX === "number") db.multiplierX = remote.multiplierX;
+        if (typeof remote.walletBalance === "number") db.walletBalance = remote.walletBalance;
+        if (typeof remote.withdrawable === "number") db.withdrawable = remote.withdrawable;
+        if (remote.depositAddresses) db.depositAddresses = remote.depositAddresses;
+        if (Array.isArray(remote.deposits)) db.deposits = remote.deposits;
+        if (Array.isArray(remote.withdrawals)) db.withdrawals = remote.withdrawals;
+        if (Array.isArray(remote.investments)) db.investments = remote.investments;
+        localStorage.setItem("xspot_xp_v1", JSON.stringify(db));
+        render();
+      } catch (_) {}
+    }
+
+    function save() { localStorage.setItem("xspot_xp_v1", JSON.stringify(db)); syncToFirebase(); render(); }
+    function toast(msg) { const el = document.getElementById("toast"); el.textContent = msg; el.style.display = "block"; setTimeout(() => (el.style.display = "none"), 2200); }
+    window.toast = toast;
+    function goTab(id) { document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.querySelectorAll(".f-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === id)); document.getElementById(id).classList.add("active"); }
+    function setHistFilter(type) { histFilter = type; document.querySelectorAll(".f-pill").forEach(b => b.classList.toggle("active", b.dataset.hist === type)); render(); }
+    function toggleLiveCard() { liveCardOpen = !liveCardOpen; document.getElementById("liveStageCard").classList.toggle("open", liveCardOpen); }
+
+    function startInvestment() {
+      const amt = Number(document.getElementById("invAmount").value);
+      const days = [7, 15, 30].includes(Number(document.getElementById("invDays").value)) ? Number(document.getElementById("invDays").value) : 7;
+      if (amt > db.walletBalance) return toast("Approve deposit first to get wallet balance");
+      db.walletBalance -= amt;
+      const multX = Number(db.multiplierX) || 1;
+      const now = Date.now();
+      db.investments.push({ id: now, pkgNo: db.investments.length + 1, amount: amt, days, multX, profit: calcProfit(amt, days, db.dailyPct, multX), startAt: now, endAt: now + days * 86400000, claimed: false, date: new Date().toISOString().slice(0, 10) });
+      save(); goTab("walletTab"); toast(`Mining started: $${amt} (${days}D)`);
+    }
+
+    function loginOrCreateUser(email, customName, photoUrl) {
+      const cleanEmail = (email || "").trim().toLowerCase();
+      if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
+      const refCode = (document.getElementById("authRefCode").value || "").trim().toUpperCase();
+      if (!db.usersDirectory[cleanEmail]) {
+        const numId = Math.max(8000, Number(db.nextUserId) || 8541);
+        db.nextUserId = numId + 1;
+        const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+        db.usersDirectory[cleanEmail] = { uid: `XP${numId}`, name: (customName || fallbackName).trim() || "User", email: cleanEmail, referredBy: refCode || "", avatar: photoUrl || "", referrals: [], claimedMonths: [] };
+      } else {
+        if (customName && customName.trim()) db.usersDirectory[cleanEmail].name = customName.trim();
+        if (photoUrl && !db.usersDirectory[cleanEmail].avatar) db.usersDirectory[cleanEmail].avatar = photoUrl;
+      }
+      db.activeEmail = cleanEmail; save(); toast(`Signed in • ${db.usersDirectory[cleanEmail].uid}`);
+    }
+
+    window.handleFirebaseUser = function(fbUser) {
+      if (!fbUser || !fbUser.email) return;
+      loginOrCreateUser(fbUser.email, fbUser.displayName || "", fbUser.photoURL || "");
+    };
+
+    function continueWithGoogle() {
+      if (window._xspotGoogleSignIn) window._xspotGoogleSignIn();
+      else toast("Google Auth loading, please wait a second...");
+    }
+    function submitGmailAuth() { loginOrCreateUser(document.getElementById("authGmail").value, document.getElementById("authName").value, ""); }
+    function signOutGoogle() {
+      if (window._xspotGoogleSignOut) window._xspotGoogleSignOut();
+      db.activeEmail = null; save(); toast("Signed out");
+    }
+
+    function addReferralMember() {
+      const user = currentUser(); if (!user) return;
+      const email = document.getElementById("refFriendEmail").value.trim().toLowerCase();
+      const invest = Number(document.getElementById("refFriendInvest").value);
+      if (!email || !email.endsWith("@gmail.com")) return toast("Enter a valid Gmail");
+      if (email === user.email) return toast("Cannot refer your own Gmail");
+      if (!invest || invest < 1 || invest > 1000) return toast("Invest must be $1–$1,000");
+      user.referrals.unshift({ id: Date.now(), email, invest, active: true, month: currentMonthKey() });
+      document.getElementById("refFriendEmail").value = ""; document.getElementById("refFriendInvest").value = "";
+      save(); toast("Added as Active referral");
+    }
+    function toggleReferralActive(id) {
+      const user = currentUser(); if (!user) return;
+      const r = user.referrals.find(x => x.id === id); if (!r) return;
+      r.active = !r.active; save(); toast(r.active ? "Marked Active" : "Marked Non-Active");
+    }
+    function claimMonthlySlab() {
+      const user = currentUser(); if (!user) return;
+      const monthKey = currentMonthKey();
+      if (user.claimedMonths.includes(monthKey)) return toast("Already claimed this month");
+      const activePool = user.referrals.filter(r => r.active).reduce((s, r) => s + Number(r.invest || 0), 0);
+      const slab = calcPoolSlab(activePool);
+      if (slab.bonus <= 0) return toast("No active referral pool to claim");
+      user.claimedMonths.push(monthKey); db.withdrawable += slab.bonus; save();
+      toast(`Claimed $${slab.bonus.toFixed(2)} (${slab.label})`);
+    }
+
+    function syncReferralUI() {
+      const user = currentUser(); if (!user) return;
+      const code = formatXpId(user.uid);
+      const monthKey = currentMonthKey();
+      const total = user.referrals.length;
+      const activeList = user.referrals.filter(r => r.active);
+      const activeCount = activeList.length;
+      const inactiveCount = total - activeCount;
+      const activePool = activeList.reduce((s, r) => s + Number(r.invest || 0), 0);
+      const slab = calcPoolSlab(activePool);
+      const alreadyClaimed = user.claimedMonths.includes(monthKey);
+
+      document.getElementById("refCodeBox").value = code;
+      document.getElementById("refSlabBadge").textContent = slab.label;
+      document.getElementById("refTotalCount").textContent = String(total);
+      document.getElementById("refActiveCount").textContent = String(activeCount);
+      document.getElementById("refInactiveCount").textContent = String(inactiveCount);
+      document.getElementById("refActivePool").textContent = `$${activePool.toFixed(0)}`;
+      document.getElementById("refMonthPoolText").textContent = `$${activePool.toFixed(2)} USDT`;
+      document.getElementById("refMonthBonusText").textContent = `$${slab.bonus.toFixed(2)} USDT`;
+
+      const claimBtn = document.getElementById("refClaimBtn");
+      claimBtn.disabled = alreadyClaimed || slab.bonus <= 0;
+      claimBtn.textContent = alreadyClaimed ? `CLAIMED (${monthKey})` : `CLAIM MONTHLY SLAB ($${slab.bonus.toFixed(2)})`;
+      document.getElementById("refStatusText").textContent = user.referredBy ? `Joined via ${user.referredBy}` : `Share your ${code} invite to build your monthly slab.`;
+
+      document.getElementById("refList").innerHTML = total
+        ? user.referrals.map(r => `<div class="row"><div><strong>${r.email}</strong><div style="font-size:11px; color:var(--muted);">Invest: $${Number(r.invest).toFixed(2)} • ${r.month}</div></div><button class="copy-mini" style="background:${r.active ? "#059669" : "#64748b"};" type="button" onclick="toggleReferralActive(${r.id})">${r.active ? "Active" : "Inactive"}</button></div>`).join("")
+        : `<div style="font-size:12px; color:var(--muted);">No referrals added yet.</div>`;
+    }
+
+    function buildWelcomeShareText(code) {
+      const inviteLink = `${XSPOT_INVITE_BASE_URL}?ref=${encodeURIComponent(code)}`;
+      const text = [
+        "Welcome to X-Spot Trading & Invest!",
+        "Trusted trading profit-sharing platform with flexible cycles:",
+        "• 7 Days, 15 Days & 30 Days plans",
+        "• 5% base profit formula & clear withdrawal desk",
+        `Referral Code: ${code}`,
+        `X-Spot Invite Link: ${inviteLink}`
+      ].join("\n");
+      return { inviteLink, text };
+    }
+
+    function openShareModal(code, link, text) {
+      lastSharePayload = { code, link, text };
+      document.getElementById("shareLinkPreview").textContent = text;
+      const encText = encodeURIComponent(text);
+      const encUrl = encodeURIComponent(link);
+      document.getElementById("shareWaBtn").href = `https://wa.me/?text=${encText}`;
+      document.getElementById("shareTgBtn").href = `https://t.me/share/url?url=${encUrl}&text=${encodeURIComponent(`Welcome to X-Spot! Referral Code: ${code}`)}`;
+      document.getElementById("shareXBtn").href = `https://twitter.com/intent/tweet?text=${encText}`;
+      document.getElementById("shareModal").classList.add("open");
+    }
+    function closeShareModal() { document.getElementById("shareModal").classList.remove("open"); }
+    function copyShareLinkOnly() {
+      const text = lastSharePayload.text || lastSharePayload.link || "";
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+      toast("X-Spot invite message copied");
+    }
+
+    async function shareReferral() {
+      const user = currentUser(); if (!user) return;
+      const code = formatXpId(user.uid);
+      const { inviteLink, text } = buildWelcomeShareText(code);
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: "X-Spot Invite", text, url: inviteLink });
+          toast(`Shared ${code}`);
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+      openShareModal(code, inviteLink, text);
+    }
+
+    function syncAuthUI() {
+      const user = currentUser();
+      const loggedIn = Boolean(user && user.email);
+      document.getElementById("authGate").classList.toggle("hidden", loggedIn);
+      document.getElementById("appShell").classList.toggle("active", loggedIn);
+      document.getElementById("signOutTopBtn").style.display = loggedIn ? "inline-block" : "none";
+      if (loggedIn) {
+        const xpId = formatXpId(user.uid);
+        document.getElementById("profName").textContent = user.name || "User";
+        document.getElementById("profEmailMini").textContent = user.email;
+        document.getElementById("profUidMini").textContent = `id #${xpId}`;
+        const img = document.getElementById("profAvatarImg");
+        const txt = document.getElementById("profAvatarText");
+        if (user.avatar) { img.src = user.avatar; img.style.display = "block"; txt.style.display = "none"; }
+        else { img.style.display = "none"; txt.style.display = "inline-flex"; txt.textContent = "X-Spot"; }
+        syncReferralUI();
+      }
+    }
+
+    function openEditProfile() {
+      document.getElementById("profileMoreMenu").classList.remove("open");
+      const user = currentUser(); if (!user) return;
+      draftAvatarData = user.avatar || "";
+      document.getElementById("editUidDisplay").value = `id #${formatXpId(user.uid)}`;
+      document.getElementById("editNameInput").value = user.name || "";
+      const prev = document.getElementById("editAvatarPrev");
+      if (draftAvatarData) { prev.src = draftAvatarData; prev.style.display = "block"; } else { prev.style.display = "none"; }
+      document.getElementById("editProfileModal").classList.add("open");
+    }
+    function closeEditProfile() { document.getElementById("editProfileModal").classList.remove("open"); }
+    function previewAvatar(input) {
+      const f = input.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = e => {
+        compressImageDataUrl(e.target.result, 240, 0.72, (compressed) => {
+          draftAvatarData = compressed;
+          const prev = document.getElementById("editAvatarPrev");
+          prev.src = draftAvatarData; prev.style.display = "block";
+        });
+      };
+      r.readAsDataURL(f);
+    }
+    function saveProfileEdit() {
+      const user = currentUser(); if (!user) return;
+      const nextName = document.getElementById("editNameInput").value.trim();
+      if (!nextName) return toast("Enter a name");
+      user.name = nextName; user.avatar = draftAvatarData || "";
+      closeEditProfile(); save(); toast("Profile updated");
+    }
+
+    function syncDepositAddressUI() {
+      db.activeDepositChain = "BEP-20";
+      document.getElementById("depAddressShow").textContent = (db.depositAddresses && db.depositAddresses["BEP-20"]) || "Set BEP-20 address in Admin Panel";
+    }
+    function copyDepositAddr() {
+      const addr = (db.depositAddresses && db.depositAddresses["BEP-20"]) || "";
+      if (!addr) return toast("No BEP-20 address configured");
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(addr).catch(() => {});
+      toast("BEP-20 address copied");
+    }
+    function previewShot(input) {
+      const f = input.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = e => {
+        compressImageDataUrl(e.target.result, 640, 0.65, (compressed) => {
+          shotData = compressed;
+          const img = document.getElementById("shotPrev");
+          img.src = shotData; img.style.display = "block";
+        });
+      };
+      r.readAsDataURL(f);
+    }
+
+    function calcProfit(amount, days, basePct, multX) { return (amount * basePct * (DAY_RATIO[days] || 1.0) * multX) / 100; }
+    function calcWithdrawFee(amt) { return (!amt || amt <= 0) ? 0.25 : Math.max(0.25, amt * 0.005); }
+    function updateWdFee() {
+      const amt = Number(document.getElementById("wdAmt").value) || 0;
+      const fee = calcWithdrawFee(amt);
+      document.getElementById("wdFeeText").textContent = `$${fee.toFixed(2)} USDT`;
+      document.getElementById("wdNetText").textContent = `$${Math.max(0, amt - fee).toFixed(2)} USDT`;
+    }
+    function updateInvPreview() {
+      const amt = Number(document.getElementById("invAmount").value);
+      const days = Number(document.getElementById("invDays").value);
+      const multX = Number(db.multiplierX) || 1;
+      document.getElementById("invPreview").textContent = `Est. Profit: $${calcProfit(amt, days, db.dailyPct, multX).toFixed(2)} (${days}D • ${multX}X)`;
+    }
+
+    function submitDeposit() {
+      const user = currentUser(); const chain = "BEP-20";
+      const toAddress = (db.depositAddresses && db.depositAddresses["BEP-20"]) || "";
+      const amt = Number(document.getElementById("depAmt").value);
+      const txid = document.getElementById("depTxId").value.trim();
+      if (!amt || amt < MIN_DEP) return toast(`Minimum deposit is $${MIN_DEP}`);
+      if (amt > MAX_DEP) return toast(`Maximum single deposit is $${MAX_DEP}`);
+      if (!txid) return toast("Enter TxID / Hash");
+      if (!shotData) return toast("Upload screenshot");
+      db.deposits.unshift({ id: Date.now(), uid: user ? formatXpId(user.uid) : "XP8541", name: user ? user.name : "User", email: user ? user.email : "", amt, chain, toAddress, txid, shot: shotData, status: "Pending", date: new Date().toISOString().slice(0, 10) });
+      document.getElementById("depAmt").value = ""; document.getElementById("depTxId").value = ""; document.getElementById("depShot").value = "";
+      document.getElementById("shotPrev").style.display = "none"; shotData = "";
+      save(); toast("Deposit sent for BEP-20 approval");
+    }
+
+    function claimInvestment(id) {
+      const item = db.investments.find(x => x.id === id);
+      if (!item || item.claimed || Date.now() < item.endAt) return;
+      const total = item.amount + item.profit; item.claimed = true; db.withdrawable += total; save();
+      document.getElementById("wdAmt").value = total.toFixed(2); updateWdFee(); goTab("withdrawTab");
+      toast(`Claimed $${total.toFixed(2)} — Ready to Withdraw`);
+    }
+
+    function submitWithdraw() {
+      const user = currentUser(); const chain = document.getElementById("wdChain").value;
+      const amt = Number(document.getElementById("wdAmt").value);
+      const dest = document.getElementById("wdDest").value.trim();
+      if (!dest) return toast("Enter wallet address");
+      if (!amt || amt < MIN_WD) return toast(`Minimum withdrawal is $${MIN_WD} USDT`);
+      if (amt > db.withdrawable) return toast("Insufficient withdrawable balance");
+      const activeSum = db.investments.filter(x => !x.claimed).reduce((a, b) => a + Number(b.amount || 0), 0);
+      const claimedSum = db.investments.filter(x => x.claimed).reduce((a, b) => a + Number(b.amount || 0), 0);
+      const fee = calcWithdrawFee(amt);
+      db.withdrawals.unshift({ id: Date.now(), uid: user ? formatXpId(user.uid) : "XP8541", name: user ? user.name : "User", email: user ? user.email : "", amt, fee, net: Math.max(0, amt - fee), chain, dest, snapshotInvested: activeSum + claimedSum, status: "Pending", date: new Date().toISOString().slice(0, 10) });
+      document.getElementById("wdAmt").value = ""; document.getElementById("wdDest").value = "";
+      save(); updateWdFee(); toast("Withdrawal pending • Min 24 hours for approval");
+    }
+
+    let taps = 0, tTimer;
+    document.getElementById("adminTrigger").addEventListener("click", () => {
+      taps++; clearTimeout(tTimer); tTimer = setTimeout(() => (taps = 0), 1200);
+      if (taps >= 5) {
+        taps = 0;
+        const p = prompt("Admin Security Code:");
+        if (p === (db.adminPasscode || DEFAULT_ADMIN_PASS)) {
+          document.getElementById("admNewPass").value = db.adminPasscode || DEFAULT_ADMIN_PASS;
+          document.getElementById("admFirebaseUrl").value = db.firebaseDbUrl || DEFAULT_FIREBASE_URL;
+          document.getElementById("admPct").value = db.dailyPct;
+          document.getElementById("admMult").value = db.multiplierX || 5;
+          document.getElementById("admAddrBep20").value = (db.depositAddresses && db.depositAddresses["BEP-20"]) || "";
+          document.getElementById("adminModal").classList.add("open");
+        } else if (p !== null) toast("Wrong Security Code");
+      }
+    });
+    function closeAdmin() { document.getElementById("adminModal").classList.remove("open"); }
+    function saveAdminPasscode() { const code = document.getElementById("admNewPass").value.trim(); if (!code || code.length < 4) return toast("Enter at least 4 characters"); db.adminPasscode = code; save(); toast("Admin security code updated"); }
+    function saveFirebaseUrl() { db.firebaseDbUrl = document.getElementById("admFirebaseUrl").value.trim() || DEFAULT_FIREBASE_URL; save(); toast(db.firebaseDbUrl ? "Firebase URL connected" : "Firebase URL cleared"); }
+    function saveDepositConfig() { const bep = document.getElementById("admAddrBep20").value.trim(); if (!bep) return toast("Enter a valid BEP-20 USDT address"); db.activeDepositChain = "BEP-20"; db.depositAddresses = { "BEP-20": bep }; save(); toast("BEP-20 USDT address saved"); }
+    function saveAdminRates() { const pct = Number(document.getElementById("admPct").value); const mult = Number(document.getElementById("admMult").value); if (isNaN(pct) || pct < 0 || isNaN(mult) || mult <= 0) return toast("Enter valid rates"); db.dailyPct = pct; db.multiplierX = mult; save(); toast(`Set ${pct}% • ${mult}X`); }
+    function actDep(id, ok) { const d = db.deposits.find(x => x.id === id); if (!d || d.status !== "Pending") return; d.status = ok ? "Approved" : "Rejected"; if (ok) db.walletBalance += Number(d.amt || 0); save(); toast(ok ? `Approved $${d.amt} → Live & Wallet` : `Rejected $${d.amt}`); }
+    function actWd(id, ok) {
+      const w = db.withdrawals.find(x => x.id === id); if (!w || w.status !== "Pending") return;
+      if (ok) {
+        if (Number(w.amt) > Number(db.withdrawable)) return toast(`Verify failed: Withdrawable is $${Number(db.withdrawable).toFixed(2)}`);
+        db.withdrawable = Math.max(0, Number(db.withdrawable) - Number(w.amt));
+        w.status = "Approved"; save(); toast(`Approved $${Number(w.amt).toFixed(2)} withdrawal`);
+      } else {
+        w.status = "Rejected"; save(); toast(`Rejected $${Number(w.amt).toFixed(2)} withdrawal`);
+      }
+    }
+
+    function render() {
+      syncAuthUI();
+      const multX = Number(db.multiplierX) || 1;
+      document.getElementById("homeXVal").textContent = `${multX}X`;
+      syncDepositAddressUI(); updateInvPreview(); updateWdFee();
+
+      const activeInv = db.investments.filter(x => !x.claimed);
+      const claimedInv = db.investments.filter(x => x.claimed);
+      const activeSum = activeInv.reduce((a, b) => a + b.amount, 0);
+      const claimedSum = claimedInv.reduce((a, b) => a + b.amount, 0);
+      const totalInvested = activeSum + claimedSum;
+      const estProfitSum = activeInv.reduce((a, b) => a + b.profit, 0);
+
+      document.getElementById("homeAsset").textContent = `$${(db.walletBalance + activeSum).toFixed(2)}`;
+      document.getElementById("homeActiveCount").textContent = String(activeInv.length);
+      document.getElementById("homeInvested").textContent = `$${totalInvested.toFixed(2)}`;
+      document.getElementById("homeProfit").textContent = `+$${estProfitSum.toFixed(2)}`;
+      document.getElementById("wdReady").textContent = `$${db.withdrawable.toFixed(2)}`;
+      document.getElementById("profActiveInv").textContent = `$${activeSum.toFixed(2)}`;
+      document.getElementById("profClaimedInv").textContent = `$${claimedSum.toFixed(2)}`;
+      document.getElementById("profTotalInv").textContent = `$${totalInvested.toFixed(2)}`;
+
+      const approvedDeposits = db.deposits.filter(d => d.status === "Approved");
+      const approvedSum = approvedDeposits.reduce((s, d) => s + Number(d.amt || 0), 0);
+      document.getElementById("liveSummarySub").textContent = `$${approvedSum.toFixed(2)}`;
+      document.getElementById("liveCountBadge").textContent = `$${approvedSum.toFixed(2)}`;
+      document.getElementById("liveCardsList").innerHTML = approvedDeposits.length
+        ? approvedDeposits.map(d => `<div class="live-item"><strong class="num-3d" style="font-size:22px;">$${Number(d.amt).toFixed(2)}</strong><span class="live-pulse"><span class="live-dot"></span>LIVE</span></div>`).join("")
+        : `<div style="font-size:12px; color:var(--muted); margin-top:8px;">$0.00 — No approved deposits yet.</div>`;
+
+      document.getElementById("homeBars").innerHTML = activeInv.length ? activeInv.map(p => {
+        const days = [7, 15, 30].includes(p.days) ? p.days : 7;
+        const totalMs = days * 86400000; const now = Date.now();
+        const prog = Math.min(100, Math.max(0, ((now - p.startAt) / totalMs) * 100));
+        const left = Math.max(0, p.endAt - now); const isDone = left === 0;
+        const d = Math.floor(left / 86400000), h = Math.floor((left % 86400000) / 3600000), m = Math.floor((left % 3600000) / 60000), s = Math.floor((left % 60000) / 1000);
+        return `<div class="track-card"><div style="display:flex; justify-content:space-between; font-weight:900; font-size:13px;"><span>Pkg #${p.pkgNo} • $${p.amount} (${days}D • ${p.multX || multX}X)</span><span style="color:#059669;">+$${p.profit.toFixed(2)}</span></div><div class="bar-wrap"><div class="bar-fill" style="width:${prog.toFixed(1)}%;"></div></div><div style="display:flex; justify-content:space-between; font-size:11px; font-weight:800; color:var(--muted);"><span>Mining: ${prog.toFixed(1)}%</span><span>${isDone ? "Completed" : `${d}d ${h}h ${m}m ${s}s`}</span></div><button class="btn-3d b-claim" ${isDone ? "" : "disabled"} onclick="claimInvestment(${p.id})">${isDone ? `CLAIM $${(p.amount + p.profit).toFixed(2)}` : "CLAIM (LOCKED)"}</button></div>`;
+      }).join("") : `<div style="font-size:12px; color:var(--muted); margin-top:10px;">No active mining cycles yet.</div>`;
+
+      const last = db.investments[db.investments.length - 1];
+      document.getElementById("pkgSignal").textContent = last ? `Signal: Package #${last.pkgNo} ($${last.amount} • ${last.days}D • ${last.multX || multX}X)` : "Signal: No Active Package";
+
+      const histAll = [
+        ...db.investments.map(p => ({ type: "INVEST", t: `Invest Pkg #${p.pkgNo} (${p.days}D) • ${p.date || ""}`, s: `Est. Profit +$${Number(p.profit || 0).toFixed(2)}`, a: `-$${Number(p.amount).toFixed(2)}`, st: p.claimed ? "Approved" : "Pending", stLabel: p.claimed ? "Claimed" : "Mining" })),
+        ...db.deposits.map(d => ({ type: "DEPOSIT", t: `Deposit (BEP-20) • ${d.date}`, s: `#${formatXpId(d.uid)} • ${d.txid}`, a: `+$${d.amt}`, st: d.status, stLabel: d.status })),
+        ...db.withdrawals.map(w => ({ type: "WITHDRAW", t: `Withdraw (${w.chain || "BEP-20"}) • ${w.date}`, s: `#${formatXpId(w.uid)} • ${w.dest} • Fee $${(w.fee || 0.25).toFixed(2)}`, a: `-$${w.amt}`, st: w.status, stLabel: w.status === "Pending" ? "Pending (24h)" : w.status }))
+      ];
+      const histShown = histFilter === "ALL" ? histAll : histAll.filter(h => h.type === histFilter);
+      document.getElementById("histList").innerHTML = histShown.length
+        ? histShown.map(h => `<div class="row"><div><strong>${h.t}</strong><div style="font-size:11px; color:var(--muted);">${h.s}</div></div><div style="text-align:right;"><strong>${h.a}</strong><br><span class="tag ${h.st.toLowerCase()}">${h.stLabel}</span></div></div>`).join("")
+        : `<div style="font-size:12px; color:var(--muted);">No records yet.</div>`;
+
+      document.getElementById("admUsers").textContent = String(Object.keys(db.usersDirectory).length);
+      document.getElementById("admPool").textContent = `$${(db.walletBalance + activeSum + db.withdrawable).toFixed(2)}`;
+      document.getElementById("admDeps").innerHTML = db.deposits.map(d => `<div class="row"><div><strong>$${Number(d.amt).toFixed(2)}</strong><small style="display:block; font-weight:800;">Gmail: ${d.email || "N/A"}</small><small style="display:block; font-weight:800;">Name: ${d.name || "User"} • ID: #${formatXpId(d.uid)}</small><small style="display:block; color:var(--muted);">BEP-20 • Hash/TxID: ${d.txid}</small>${d.shot ? `<img src="${d.shot}" style="width:92px; height:52px; object-fit:cover; border-radius:8px; margin-top:5px; border:1px solid #cbd5e1;" />` : ""}</div><div>${d.status === "Pending" ? `<button class="mini" style="background:#10b981;color:#fff;" onclick="actDep(${d.id},true)">Approve</button><button class="mini" style="background:#e11d48;color:#fff;" onclick="actDep(${d.id},false)">Reject</button>` : `<span class="tag ${d.status.toLowerCase()}">${d.status}</span>`}</div></div>`).join("") || `<small>None</small>`;
+      document.getElementById("admWds").innerHTML = db.withdrawals.map(w => {
+        const hasEnough = Number(db.withdrawable) >= Number(w.amt);
+        const verifyTag = hasEnough ? `<span class="tag approved">Verified OK</span>` : `<span class="tag rejected">Shortfall</span>`;
+        return `<div class="row"><div><strong>$${Number(w.amt).toFixed(2)}</strong> ${verifyTag}<small style="display:block; font-weight:800;">Gmail: ${w.email || "N/A"}</small><small style="display:block; font-weight:800;">Name: ${w.name || "User"} • ID: #${formatXpId(w.uid)}</small><small style="display:block; color:var(--muted);">Invested: $${Number(w.snapshotInvested || 0).toFixed(2)} • Ready: $${Number(db.withdrawable).toFixed(2)} • ${w.chain || "BEP-20"} • ${w.dest}</small></div><div>${w.status === "Pending" ? `<button class="mini" style="background:#10b981;color:#fff;" onclick="actWd(${w.id},true)">Verify & OK</button><button class="mini" style="background:#e11d48;color:#fff;" onclick="actWd(${w.id},false)">Reject</button>` : `<span class="tag ${w.status.toLowerCase()}">${w.status}</span>`}</div></div>`;
+      }).join("") || `<small>None</small>`;
+    }
+
+    render();
+    loadFromFirebase();
+    setInterval(render, 1000);
+  </script>
+</body>
+</html>

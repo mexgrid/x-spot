@@ -297,13 +297,18 @@
           <span class="g-badge">G</span>
           <span>Continue with Google</span>
         </button>
-        <div class="divider">or sign up with Name & Gmail</div>
-        <input type="text" id="authName" placeholder="Your Full Name" autocomplete="name" />
+        <div class="divider">or Sign In / Sign Up with Gmail</div>
+        <input type="text" id="authName" placeholder="Your Full Name (required for Sign Up)" autocomplete="name" />
         <input type="email" id="authGmail" placeholder="Enter your Gmail (example@gmail.com)" autocomplete="email" style="margin-top:8px;" />
         <input type="text" id="authRefCode" placeholder="Referral Code (e.g. XP8541)" style="margin-top:8px;" />
-        <button class="btn-3d b-inv" type="button" style="margin-top:10px;" onclick="submitGmailAuth()">
-          SIGN UP / SIGN IN WITH GMAIL
-        </button>
+        <div class="grid-2" style="margin-top:10px;">
+          <button class="btn-3d b-wd" type="button" style="padding:13px 12px; font-size:13px;" onclick="signInGmail()">
+            SIGN IN
+          </button>
+          <button class="btn-3d b-inv" type="button" style="padding:13px 12px; font-size:13px;" onclick="signUpGmail()">
+            SIGN UP
+          </button>
+        </div>
       </div>
     </section>
 
@@ -822,6 +827,44 @@
       save(); goTab("walletTab"); toast(`Mining started: $${amt} (${days}D)`);
     }
 
+    function signInGmail() {
+      const cleanEmail = (document.getElementById("authGmail").value || "").trim().toLowerCase();
+      if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
+      if (!db.usersDirectory[cleanEmail]) {
+        return toast("Account not found. Please use SIGN UP first.");
+      }
+      const customName = (document.getElementById("authName").value || "").trim();
+      if (customName) db.usersDirectory[cleanEmail].name = customName;
+      db.activeEmail = cleanEmail;
+      save();
+      toast(`Signed in • ${db.usersDirectory[cleanEmail].uid}`);
+    }
+
+    function signUpGmail() {
+      const cleanEmail = (document.getElementById("authGmail").value || "").trim().toLowerCase();
+      if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
+      if (db.usersDirectory[cleanEmail]) {
+        return toast("Account already exists. Please use SIGN IN.");
+      }
+      const customName = (document.getElementById("authName").value || "").trim();
+      const refCode = (document.getElementById("authRefCode").value || "").trim().toUpperCase();
+      const numId = Math.max(8000, Number(db.nextUserId) || 8541);
+      db.nextUserId = numId + 1;
+      const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+      db.usersDirectory[cleanEmail] = {
+        uid: `XP${numId}`,
+        name: customName || fallbackName || "User",
+        email: cleanEmail,
+        referredBy: refCode || "",
+        avatar: "",
+        referrals: [],
+        claimedMonths: []
+      };
+      db.activeEmail = cleanEmail;
+      save();
+      toast(`Account created • ${db.usersDirectory[cleanEmail].uid}`);
+    }
+
     function loginOrCreateUser(email, customName, photoUrl) {
       const cleanEmail = (email || "").trim().toLowerCase();
       if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
@@ -847,7 +890,6 @@
       if (window._xspotGoogleSignIn) window._xspotGoogleSignIn();
       else toast("Google Auth loading, please wait a second...");
     }
-    function submitGmailAuth() { loginOrCreateUser(document.getElementById("authGmail").value, document.getElementById("authName").value, ""); }
     function signOutGoogle() {
       if (window._xspotGoogleSignOut) window._xspotGoogleSignOut();
       db.activeEmail = null; save(); toast("Signed out");

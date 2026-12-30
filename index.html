@@ -667,8 +667,19 @@
       signInWithRedirect,
       getRedirectResult,
       signOut,
-      onAuthStateChanged
+      onAuthStateChanged,
+      createUserWithEmailAndPassword,
+      signInWithEmailAndPassword,
+      updateProfile
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getDatabase,
+      ref,
+      get,
+      set,
+      update,
+      runTransaction
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCPmxQqEh3LugZybHcMW0qUwAhRmYqyM9I",
@@ -684,23 +695,83 @@
     const app = initializeApp(firebaseConfig);
     try { getAnalytics(app); } catch (_) {}
     const auth = getAuth(app);
+    const rtdb = getDatabase(app);
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
 
-    window._xspotGoogleSignIn = async () => {
-      try {
-        const res = await signInWithPopup(auth, provider);
-        if (res && res.user && window.handleFirebaseUser) window.handleFirebaseUser(res.user);
-      } catch (err) {
-        if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
-          await signInWithRedirect(auth, provider);
-        } else if (err && err.code !== "auth/popup-closed-by-user") {
-          if (window.toast) window.toast("Google Sign-In error: " + (err.message || err.code));
+    function userKeyFromEmail(email) {
+      return encodeURIComponent(String(email || "").trim().toLowerCase().replace(/\./g, "_"));
+    }
+
+    async function allocateAtomicId(fallbackMin) {
+      const counterRef = ref(rtdb, "xspot_meta/nextUserId");
+      const res = await runTransaction(counterRef, (curr) => {
+        const base = Math.max(8541, Number(fallbackMin) || 8541);
+        if (curr === null || curr === undefined || Number(curr) < base) {
+          return base + 1;
         }
-      }
-    };
-    window._xspotGoogleSignOut = async () => {
-      try { await signOut(auth); } catch (_) {}
+        return Number(curr) + 1;
+      });
+      if (!res.committed) throw new Error("ID transaction aborted");
+      return Number(res.snapshot.val()) - 1;
+    }
+
+    window._xspotAuth = {
+      signInGoogle: async () => {
+        try {
+          const res = await signInWithPopup(auth, provider);
+          if (res && res.user && window.handleFirebaseUser) await window.handleFirebaseUser(res.user);
+        } catch (err) {
+          if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+            await signInWithRedirect(auth, provider);
+          } else if (err && err.code !== "auth/popup-closed-by-user") {
+            if (window.toast) window.toast("Google Sign-In error: " + (err.message || err.code));
+          }
+        }
+      },
+      signOutUser: async () => {
+        try { await signOut(auth); } catch (_) {}
+      },
+      signUpEmail: async (name, email, password, refCode) => {
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        if (name) {
+          try { await updateProfile(cred.user, { displayName: name }); } catch (_) {}
+        }
+        return window.handleFirebaseUser(cred.user, { customName: name, refCode, isNewSignup: true });
+      },
+      signInEmail: async (email, password) => {
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        return window.handleFirebaseUser(cred.user);
+      },
+      syncUserProfile: async (email, userObj) => {
+        if (!auth.currentUser || !email) return;
+        const key = userKeyFromEmail(email);
+        await set(ref(rtdb, `xspot_users/${key}`), userObj);
+        await update(ref(rtdb, "xspot_meta"), { updatedAt: Date.now() });
+      },
+      syncState: async (payload) => {
+        if (!auth.currentUser) return;
+        await set(ref(rtdb, "xspot_state"), payload);
+        await update(ref(rtdb, "xspot_meta"), {
+          updatedAt: Date.now(),
+          nextUserId: payload.nextUserId,
+          maxUsers: payload.maxUsers
+        });
+      },
+      loadStateAndUser: async (email) => {
+        if (!auth.currentUser) return null;
+        const [metaSnap, stateSnap, userSnap] = await Promise.all([
+          get(ref(rtdb, "xspot_meta")),
+          get(ref(rtdb, "xspot_state")),
+          email ? get(ref(rtdb, `xspot_users/${userKeyFromEmail(email)}`)) : Promise.resolve(null)
+        ]);
+        return {
+          meta: metaSnap.exists() ? metaSnap.val() : null,
+          state: stateSnap.exists() ? stateSnap.val() : null,
+          user: userSnap && userSnap.exists() ? userSnap.val() : null
+        };
+      },
+      allocateAtomicId
     };
 
     getRedirectResult(auth).then((res) => {
@@ -708,7 +779,9 @@
     }).catch(() => {});
 
     onAuthStateChanged(auth, (user) => {
-      if (user && window.handleFirebaseUser) window.handleFirebaseUser(user);
+      if (user && user.email && window.handleFirebaseUser) {
+        window.handleFirebaseUser(user);
+      }
     });
   </script>
 
@@ -760,10 +833,10 @@
 
     (function applyRefFromUrl() {
       const params = new URLSearchParams(window.location.search);
-      const ref = (params.get("ref") || "").trim().toUpperCase();
-      if (ref) {
+      const refCode = (params.get("ref") || "").trim().toUpperCase();
+      if (refCode) {
         const box = document.getElementById("authRefCode");
-        if (box) box.value = ref;
+        if (box) box.value = refCode;
         switchAuthMode("signup");
       }
     })();
@@ -814,17 +887,6 @@
       const m = String(uidStr || "").match(/(\d+)/);
       return m ? Number(m[1]) : 0;
     }
-    function getNextUniqueUserId() {
-      const dir = db.usersDirectory || {};
-      let maxExisting = 8540;
-      for (const key of Object.keys(dir)) {
-        const n = extractNumericId(dir[key] && dir[key].uid);
-        if (n > maxExisting) maxExisting = n;
-      }
-      const candidate = Math.max(8541, Number(db.nextUserId) || 8541, maxExisting + 1);
-      db.nextUserId = candidate + 1;
-      return candidate;
-    }
     function currentMonthKey() {
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -846,88 +908,60 @@
       return { rate: 5, bonus: pool * 0.05, label: "5% Slab ($500–$1,000)" };
     }
 
-    async function hashPassword(pw) {
-      const str = String(pw || "");
-      if (window.crypto && window.crypto.subtle) {
-        const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
-        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
-      }
-      return btoa(unescape(encodeURIComponent(str)));
-    }
-
-    async function syncUserAndCounterToFirebase(email, userObj) {
-      const url = (db.firebaseDbUrl || DEFAULT_FIREBASE_URL).trim().replace(/\/+$/, "");
-      if (!url || !email || !userObj) return;
-      const safeKey = encodeURIComponent(email.replace(/\./g, "_"));
-      try {
-        await fetch(`${url}/xspot_users/${safeKey}.json`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(userObj)
-        });
-        await fetch(`${url}/xspot_meta.json`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            updatedAt: Date.now(),
-            nextUserId: db.nextUserId,
-            maxUsers: db.maxUsers
-          })
-        });
-      } catch (_) {}
+    function buildStatePayload() {
+      return {
+        updatedAt: Date.now(),
+        maxUsers: db.maxUsers,
+        inviteBaseUrl: db.inviteBaseUrl,
+        nextUserId: db.nextUserId,
+        usersDirectory: db.usersDirectory,
+        dailyPct: db.dailyPct,
+        multiplierX: db.multiplierX,
+        walletBalance: db.walletBalance,
+        withdrawable: db.withdrawable,
+        depositAddresses: db.depositAddresses,
+        deposits: db.deposits,
+        withdrawals: db.withdrawals,
+        investments: db.investments
+      };
     }
 
     async function syncToFirebase() {
-      const url = (db.firebaseDbUrl || DEFAULT_FIREBASE_URL).trim().replace(/\/+$/, "");
-      if (!url) return;
+      if (!window._xspotAuth || !window._xspotAuth.syncState) return;
       try {
-        await fetch(`${url}/xspot_state.json`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            updatedAt: Date.now(),
-            maxUsers: db.maxUsers,
-            inviteBaseUrl: db.inviteBaseUrl,
-            nextUserId: db.nextUserId,
-            usersDirectory: db.usersDirectory,
-            dailyPct: db.dailyPct,
-            multiplierX: db.multiplierX,
-            walletBalance: db.walletBalance,
-            withdrawable: db.withdrawable,
-            depositAddresses: db.depositAddresses,
-            deposits: db.deposits,
-            withdrawals: db.withdrawals,
-            investments: db.investments
-          })
-        });
+        await window._xspotAuth.syncState(buildStatePayload());
+        const u = currentUser();
+        if (u && u.email) {
+          await window._xspotAuth.syncUserProfile(u.email, u);
+        }
       } catch (_) {}
     }
 
-    async function loadFromFirebase() {
-      const url = (db.firebaseDbUrl || DEFAULT_FIREBASE_URL).trim().replace(/\/+$/, "");
-      if (!url) return;
+    async function loadFromFirebase(email) {
+      if (!window._xspotAuth || !window._xspotAuth.loadStateAndUser) return;
       try {
-        const res = await fetch(`${url}/xspot_state.json`);
-        if (!res.ok) return;
-        const remote = await res.json();
-        if (!remote) return;
-        if (remote.maxUsers) db.maxUsers = Math.max(1, Number(remote.maxUsers));
-        if (remote.inviteBaseUrl) db.inviteBaseUrl = remote.inviteBaseUrl;
-        if (remote.usersDirectory) db.usersDirectory = Object.assign({}, remote.usersDirectory, db.usersDirectory);
-        let maxDirId = 8540;
-        for (const k of Object.keys(db.usersDirectory || {})) {
-          const n = extractNumericId(db.usersDirectory[k] && db.usersDirectory[k].uid);
-          if (n > maxDirId) maxDirId = n;
+        const data = await window._xspotAuth.loadStateAndUser(email || db.activeEmail);
+        if (!data) return;
+        const remote = data.state;
+        if (remote) {
+          if (remote.maxUsers) db.maxUsers = Math.max(1, Number(remote.maxUsers));
+          if (remote.inviteBaseUrl) db.inviteBaseUrl = remote.inviteBaseUrl;
+          if (remote.usersDirectory) db.usersDirectory = Object.assign({}, remote.usersDirectory, db.usersDirectory);
+          if (typeof remote.dailyPct === "number") db.dailyPct = remote.dailyPct;
+          if (typeof remote.multiplierX === "number") db.multiplierX = remote.multiplierX;
+          if (typeof remote.walletBalance === "number") db.walletBalance = remote.walletBalance;
+          if (typeof remote.withdrawable === "number") db.withdrawable = remote.withdrawable;
+          if (remote.depositAddresses) db.depositAddresses = remote.depositAddresses;
+          if (Array.isArray(remote.deposits)) db.deposits = remote.deposits;
+          if (Array.isArray(remote.withdrawals)) db.withdrawals = remote.withdrawals;
+          if (Array.isArray(remote.investments)) db.investments = remote.investments;
         }
-        db.nextUserId = Math.max(8541, Number(db.nextUserId) || 8541, Number(remote.nextUserId) || 8541, maxDirId + 1);
-        if (typeof remote.dailyPct === "number") db.dailyPct = remote.dailyPct;
-        if (typeof remote.multiplierX === "number") db.multiplierX = remote.multiplierX;
-        if (typeof remote.walletBalance === "number") db.walletBalance = remote.walletBalance;
-        if (typeof remote.withdrawable === "number") db.withdrawable = remote.withdrawable;
-        if (remote.depositAddresses) db.depositAddresses = remote.depositAddresses;
-        if (Array.isArray(remote.deposits)) db.deposits = remote.deposits;
-        if (Array.isArray(remote.withdrawals)) db.withdrawals = remote.withdrawals;
-        if (Array.isArray(remote.investments)) db.investments = remote.investments;
+        if (data.user && data.user.email) {
+          db.usersDirectory[data.user.email] = data.user;
+        }
+        if (data.meta && typeof data.meta.nextUserId === "number") {
+          db.nextUserId = Math.max(db.nextUserId, data.meta.nextUserId);
+        }
         localStorage.setItem("xspot_xp_v1", JSON.stringify(db));
         render();
       } catch (_) {}
@@ -960,21 +994,13 @@
       const pw = document.getElementById("authPassword").value || "";
       if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
       if (!pw || pw.length < 6) return toast("Enter your password (min 6 chars)");
-      const existing = db.usersDirectory[cleanEmail];
-      if (!existing) {
-        switchAuthMode("signup");
-        return toast("Account not found. Please SIGN UP first.");
+      if (!window._xspotAuth || !window._xspotAuth.signInEmail) return toast("Auth loading, please wait...");
+      try {
+        await window._xspotAuth.signInEmail(cleanEmail, pw);
+        document.getElementById("authPassword").value = "";
+      } catch (err) {
+        toast("Sign-In failed: " + (err && (err.code || err.message) || "check credentials"));
       }
-      const pwHash = await hashPassword(pw);
-      if (existing.passwordHash) {
-        if (existing.passwordHash !== pwHash) return toast("Incorrect password");
-      } else {
-        existing.passwordHash = pwHash;
-      }
-      db.activeEmail = cleanEmail;
-      document.getElementById("authPassword").value = "";
-      save();
-      toast(`Signed in • ${existing.uid}`);
     }
 
     async function signUpGmail() {
@@ -984,70 +1010,69 @@
       if (!customName) return toast("Your Full Name is required for Sign Up");
       if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
       if (!pw || pw.length < 6) return toast("Create a password (min 6 chars)");
-      if (db.usersDirectory[cleanEmail]) {
-        switchAuthMode("signin");
-        return toast("Account already exists. Please use SIGN IN.");
-      }
-      if (isBatchFull()) {
-        return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
-      }
+      if (isBatchFull()) return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
+      if (!window._xspotAuth || !window._xspotAuth.signUpEmail) return toast("Auth loading, please wait...");
       const refCode = (document.getElementById("authRefCode").value || "").trim().toUpperCase();
-      const numId = getNextUniqueUserId();
-      const pwHash = await hashPassword(pw);
-      const newUser = {
-        uid: `XP${numId}`,
-        name: customName,
-        email: cleanEmail,
-        passwordHash: pwHash,
-        referredBy: refCode || "",
-        avatar: "",
-        referrals: [],
-        claimedMonths: []
-      };
-      db.usersDirectory[cleanEmail] = newUser;
-      db.activeEmail = cleanEmail;
-      document.getElementById("authPassword").value = "";
-      save();
-      syncUserAndCounterToFirebase(cleanEmail, newUser);
-      toast(`Account created • ${newUser.uid}`);
+      try {
+        await window._xspotAuth.signUpEmail(customName, cleanEmail, pw, refCode);
+        document.getElementById("authPassword").value = "";
+      } catch (err) {
+        toast("Sign-Up failed: " + (err && (err.code || err.message) || "try again"));
+      }
     }
 
-    function loginOrCreateUser(email, customName, photoUrl) {
-      const cleanEmail = (email || "").trim().toLowerCase();
-      if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
-      const refCode = (document.getElementById("authRefCode").value || "").trim().toUpperCase();
-      if (!db.usersDirectory[cleanEmail]) {
-        if (isBatchFull()) {
-          return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
-        }
-        const numId = getNextUniqueUserId();
-        const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
-        const newUser = { uid: `XP${numId}`, name: (customName || fallbackName).trim() || "User", email: cleanEmail, referredBy: refCode || "", avatar: photoUrl || "", referrals: [], claimedMonths: [] };
-        db.usersDirectory[cleanEmail] = newUser;
-        db.activeEmail = cleanEmail; save();
-        syncUserAndCounterToFirebase(cleanEmail, newUser);
-        toast(`Signed in • ${newUser.uid}`);
-        return;
-      }
-      if (customName && customName.trim()) db.usersDirectory[cleanEmail].name = customName.trim();
-      if (photoUrl && !db.usersDirectory[cleanEmail].avatar) db.usersDirectory[cleanEmail].avatar = photoUrl;
-      db.activeEmail = cleanEmail; save(); toast(`Signed in • ${db.usersDirectory[cleanEmail].uid}`);
-    }
-
-    window.handleFirebaseUser = function(fbUser) {
+    window.handleFirebaseUser = async function(fbUser, opts) {
       if (!fbUser || !fbUser.email) return;
-      loginOrCreateUser(fbUser.email, fbUser.displayName || "", fbUser.photoURL || "");
+      const cleanEmail = fbUser.email.trim().toLowerCase();
+      const options = opts || {};
+      await loadFromFirebase(cleanEmail);
+
+      let existing = db.usersDirectory[cleanEmail];
+      if (!existing) {
+        if (isBatchFull()) return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
+        let maxDirId = 8540;
+        for (const k of Object.keys(db.usersDirectory || {})) {
+          const n = extractNumericId(db.usersDirectory[k] && db.usersDirectory[k].uid);
+          if (n > maxDirId) maxDirId = n;
+        }
+        const fallbackMin = Math.max(8541, Number(db.nextUserId) || 8541, maxDirId + 1);
+        let numId = fallbackMin;
+        if (window._xspotAuth && window._xspotAuth.allocateAtomicId) {
+          numId = await window._xspotAuth.allocateAtomicId(fallbackMin);
+        }
+        const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+        const refCode = options.refCode || (document.getElementById("authRefCode").value || "").trim().toUpperCase();
+        existing = {
+          uid: `XP${numId}`,
+          name: (options.customName || fbUser.displayName || fallbackName).trim() || "User",
+          email: cleanEmail,
+          referredBy: refCode || "",
+          avatar: fbUser.photoURL || "",
+          referrals: [],
+          claimedMonths: []
+        };
+        db.usersDirectory[cleanEmail] = existing;
+        db.nextUserId = Math.max(Number(db.nextUserId) || 8541, numId + 1);
+      } else {
+        if (options.customName) existing.name = options.customName.trim();
+        if (fbUser.photoURL && !existing.avatar) existing.avatar = fbUser.photoURL;
+      }
+
+      db.activeEmail = cleanEmail;
+      save();
+      toast(`Signed in • ${existing.uid}`);
     };
 
     function continueWithGoogle() {
-      if (window._xspotGoogleSignIn) window._xspotGoogleSignIn();
+      if (window._xspotAuth && window._xspotAuth.signInGoogle) window._xspotAuth.signInGoogle();
       else toast("Google Auth loading, please wait a second...");
     }
     function signOutGoogle() {
-      if (window._xspotGoogleSignOut) window._xspotGoogleSignOut();
+      if (window._xspotAuth && window._xspotAuth.signOutUser) window._xspotAuth.signOutUser();
       db.activeEmail = null;
       switchAuthMode("signin");
-      save();
+      localStorage.setItem("xspot_xp_v1", JSON.stringify(db));
+      render();
       toast("Signed out");
     }
 
@@ -1413,7 +1438,6 @@
     }
 
     render();
-    loadFromFirebase();
     setInterval(render, 1000);
   </script>
 </body>

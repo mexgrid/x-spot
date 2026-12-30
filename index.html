@@ -84,6 +84,18 @@
     .app-shell { display: none; }
     .app-shell.active { display: block; }
 
+    .auth-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      margin-bottom: 12px;
+    }
+    .auth-tab {
+      border: 2px solid #cbd5e1; border-radius: 14px; padding: 10px 12px;
+      background: #f8fafc; color: var(--muted); font-size: 13px; font-weight: 900;
+      cursor: pointer;
+    }
+    .auth-tab.active[data-mode="signin"] { background: #059669; border-color: #059669; color: #fff; }
+    .auth-tab.active[data-mode="signup"] { background: #0284c7; border-color: #0284c7; color: #fff; }
+
     .divider {
       display: flex; align-items: center; gap: 10px; margin: 14px 0 10px;
       color: var(--muted); font-size: 11px; font-weight: 900; text-transform: uppercase;
@@ -151,7 +163,7 @@
     .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #0284c7, #38bdf8, #10b981); transition: width 0.4s ease; }
 
     .sel-wrap { position: relative; margin-top: 8px; }
-    select, input[type="number"], input[type="text"], input[type="email"] {
+    select, input[type="number"], input[type="text"], input[type="email"], input[type="password"] {
       width: 100%; padding: 13px 15px; border-radius: 16px; border: 2px solid #cbd5e1;
       background: #ffffff; color: var(--ink); font-size: 14px; font-weight: 800; outline: none; appearance: none;
     }
@@ -298,15 +310,32 @@
           <span class="g-badge">G</span>
           <span>Continue with Google</span>
         </button>
-        <div class="divider">or Sign In / Sign Up with Gmail</div>
-        <input type="text" id="authName" placeholder="Your Full Name (required for Sign Up)" autocomplete="name" />
+        <div class="divider">or Sign In / Sign Up with Gmail &amp; Password</div>
+
+        <div class="auth-tabs" role="tablist">
+          <button type="button" class="auth-tab active" data-mode="signin" id="tabSignIn" onclick="switchAuthMode('signin')">SIGN IN</button>
+          <button type="button" class="auth-tab" data-mode="signup" id="tabSignUp" onclick="switchAuthMode('signup')">SIGN UP</button>
+        </div>
+
+        <div id="signupOnlyFields" style="display:none;">
+          <input type="text" id="authName" placeholder="Your Full Name (required for Sign Up)" autocomplete="name" />
+        </div>
+
         <input type="email" id="authGmail" placeholder="Enter your Gmail (example@gmail.com)" autocomplete="email" style="margin-top:8px;" />
-        <input type="text" id="authRefCode" placeholder="Referral Code (e.g. XP8541)" style="margin-top:8px;" />
-        <div class="grid-2" style="margin-top:10px;">
-          <button class="btn-3d b-wd" type="button" style="padding:13px 12px; font-size:13px;" onclick="signInGmail()">
+        <input type="password" id="authPassword" placeholder="Enter your Password (min 6 chars)" autocomplete="current-password" style="margin-top:8px;" />
+
+        <div id="signupRefField" style="display:none; margin-top:8px;">
+          <input type="text" id="authRefCode" placeholder="Referral Code (e.g. XP8541)" />
+        </div>
+
+        <div id="signinActionWrap" style="margin-top:12px;">
+          <button class="btn-3d b-wd" type="button" style="padding:13px 12px; font-size:14px;" onclick="signInGmail()">
             SIGN IN
           </button>
-          <button class="btn-3d b-inv" type="button" style="padding:13px 12px; font-size:13px;" onclick="signUpGmail()">
+        </div>
+
+        <div id="signupActionWrap" style="display:none; margin-top:12px;">
+          <button class="btn-3d b-inv" type="button" style="padding:13px 12px; font-size:14px;" onclick="signUpGmail()">
             SIGN UP
           </button>
         </div>
@@ -697,6 +726,7 @@
     let draftAvatarData = "";
     let liveCardOpen = true;
     let histFilter = "ALL";
+    let authMode = "signin";
     let lastSharePayload = { code: "XP8541", link: "", text: "" };
 
     const seed = {
@@ -731,8 +761,24 @@
     (function applyRefFromUrl() {
       const params = new URLSearchParams(window.location.search);
       const ref = (params.get("ref") || "").trim().toUpperCase();
-      if (ref) { const box = document.getElementById("authRefCode"); if (box) box.value = ref; }
+      if (ref) {
+        const box = document.getElementById("authRefCode");
+        if (box) box.value = ref;
+        switchAuthMode("signup");
+      }
     })();
+
+    function switchAuthMode(mode) {
+      authMode = mode === "signup" ? "signup" : "signin";
+      const isSignup = authMode === "signup";
+      document.getElementById("tabSignIn").classList.toggle("active", !isSignup);
+      document.getElementById("tabSignUp").classList.toggle("active", isSignup);
+      document.getElementById("signupOnlyFields").style.display = isSignup ? "block" : "none";
+      document.getElementById("signupRefField").style.display = isSignup ? "block" : "none";
+      document.getElementById("signinActionWrap").style.display = isSignup ? "none" : "block";
+      document.getElementById("signupActionWrap").style.display = isSignup ? "block" : "none";
+      document.getElementById("authPassword").autocomplete = isSignup ? "new-password" : "current-password";
+    }
 
     document.addEventListener("click", () => {
       const menu = document.getElementById("profileMoreMenu");
@@ -783,6 +829,15 @@
       if (pool < 150) return { rate: 2, bonus: pool * 0.02, label: "2% Slab ($50–$149)" };
       if (pool < 500) return { rate: 3, bonus: pool * 0.03, label: "3% Slab ($150–$499)" };
       return { rate: 5, bonus: pool * 0.05, label: "5% Slab ($500–$1,000)" };
+    }
+
+    async function hashPassword(pw) {
+      const str = String(pw || "");
+      if (window.crypto && window.crypto.subtle) {
+        const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+      }
+      return btoa(unescape(encodeURIComponent(str)));
     }
 
     async function syncToFirebase() {
@@ -858,43 +913,58 @@
       save(); goTab("walletTab"); toast(`Mining started: $${amt} (${days}D)`);
     }
 
-    function signInGmail() {
+    async function signInGmail() {
       const cleanEmail = (document.getElementById("authGmail").value || "").trim().toLowerCase();
+      const pw = document.getElementById("authPassword").value || "";
       if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
-      if (!db.usersDirectory[cleanEmail]) {
-        return toast("Account not found. Please use SIGN UP first.");
+      if (!pw || pw.length < 6) return toast("Enter your password (min 6 chars)");
+      const existing = db.usersDirectory[cleanEmail];
+      if (!existing) {
+        switchAuthMode("signup");
+        return toast("Account not found. Please SIGN UP first.");
       }
-      const customName = (document.getElementById("authName").value || "").trim();
-      if (customName) db.usersDirectory[cleanEmail].name = customName;
+      const pwHash = await hashPassword(pw);
+      if (existing.passwordHash) {
+        if (existing.passwordHash !== pwHash) return toast("Incorrect password");
+      } else {
+        existing.passwordHash = pwHash;
+      }
       db.activeEmail = cleanEmail;
+      document.getElementById("authPassword").value = "";
       save();
-      toast(`Signed in • ${db.usersDirectory[cleanEmail].uid}`);
+      toast(`Signed in • ${existing.uid}`);
     }
 
-    function signUpGmail() {
+    async function signUpGmail() {
       const cleanEmail = (document.getElementById("authGmail").value || "").trim().toLowerCase();
+      const pw = document.getElementById("authPassword").value || "";
+      const customName = (document.getElementById("authName").value || "").trim();
+      if (!customName) return toast("Your Full Name is required for Sign Up");
       if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
+      if (!pw || pw.length < 6) return toast("Create a password (min 6 chars)");
       if (db.usersDirectory[cleanEmail]) {
+        switchAuthMode("signin");
         return toast("Account already exists. Please use SIGN IN.");
       }
       if (isBatchFull()) {
         return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
       }
-      const customName = (document.getElementById("authName").value || "").trim();
       const refCode = (document.getElementById("authRefCode").value || "").trim().toUpperCase();
       const numId = Math.max(8000, Number(db.nextUserId) || 8541);
       db.nextUserId = numId + 1;
-      const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+      const pwHash = await hashPassword(pw);
       db.usersDirectory[cleanEmail] = {
         uid: `XP${numId}`,
-        name: customName || fallbackName || "User",
+        name: customName,
         email: cleanEmail,
+        passwordHash: pwHash,
         referredBy: refCode || "",
         avatar: "",
         referrals: [],
         claimedMonths: []
       };
       db.activeEmail = cleanEmail;
+      document.getElementById("authPassword").value = "";
       save();
       toast(`Account created • ${db.usersDirectory[cleanEmail].uid}`);
     }
@@ -929,7 +999,10 @@
     }
     function signOutGoogle() {
       if (window._xspotGoogleSignOut) window._xspotGoogleSignOut();
-      db.activeEmail = null; save(); toast("Signed out");
+      db.activeEmail = null;
+      switchAuthMode("signin");
+      save();
+      toast("Signed out");
     }
 
     function addReferralMember() {
@@ -996,9 +1069,9 @@
       const inviteLink = `${base}${sep}ref=${encodeURIComponent(code)}`;
       const text = [
         "Welcome to X-Spot Trading & Invest!",
-        "Trusted trading profit-sharing platform with flexible cycles:",
-        "• 7 Days, 15 Days & 30 Days plans",
-        "• 5% base profit formula & clear withdrawal desk",
+        "Join to explore investment plans, and refer friends to earn strong rewards alongside your participation.",
+        "• Flexible 7 Days, 15 Days & 30 Days cycles",
+        "• Transparent profit sharing & clear withdrawal desk",
         `Referral Code: ${code}`,
         `Join Now: ${inviteLink}`
       ].join("\n");

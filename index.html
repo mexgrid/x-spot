@@ -753,7 +753,7 @@
     db.firebaseDbUrl = db.firebaseDbUrl || DEFAULT_FIREBASE_URL;
     db.inviteBaseUrl = db.inviteBaseUrl || DEFAULT_INVITE_BASE;
     db.maxUsers = Math.max(1, Number(db.maxUsers) || 200);
-    db.nextUserId = Math.max(8000, Number(db.nextUserId) || 8541);
+    db.nextUserId = Math.max(8541, Number(db.nextUserId) || 8541);
     db.usersDirectory = db.usersDirectory || {};
     db.activeDepositChain = "BEP-20";
     db.depositAddresses = { "BEP-20": (db.depositAddresses && db.depositAddresses["BEP-20"]) || DEFAULT_BEP20_ADDR };
@@ -810,6 +810,21 @@
       const raw = String(numOrStr || "").replace(/^XP/i, "");
       return `XP${raw || "8541"}`;
     }
+    function extractNumericId(uidStr) {
+      const m = String(uidStr || "").match(/(\d+)/);
+      return m ? Number(m[1]) : 0;
+    }
+    function getNextUniqueUserId() {
+      const dir = db.usersDirectory || {};
+      let maxExisting = 8540;
+      for (const key of Object.keys(dir)) {
+        const n = extractNumericId(dir[key] && dir[key].uid);
+        if (n > maxExisting) maxExisting = n;
+      }
+      const candidate = Math.max(8541, Number(db.nextUserId) || 8541, maxExisting + 1);
+      db.nextUserId = candidate + 1;
+      return candidate;
+    }
     function currentMonthKey() {
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -838,6 +853,28 @@
         return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
       }
       return btoa(unescape(encodeURIComponent(str)));
+    }
+
+    async function syncUserAndCounterToFirebase(email, userObj) {
+      const url = (db.firebaseDbUrl || DEFAULT_FIREBASE_URL).trim().replace(/\/+$/, "");
+      if (!url || !email || !userObj) return;
+      const safeKey = encodeURIComponent(email.replace(/\./g, "_"));
+      try {
+        await fetch(`${url}/xspot_users/${safeKey}.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(userObj)
+        });
+        await fetch(`${url}/xspot_meta.json`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            updatedAt: Date.now(),
+            nextUserId: db.nextUserId,
+            maxUsers: db.maxUsers
+          })
+        });
+      } catch (_) {}
     }
 
     async function syncToFirebase() {
@@ -876,8 +913,13 @@
         if (!remote) return;
         if (remote.maxUsers) db.maxUsers = Math.max(1, Number(remote.maxUsers));
         if (remote.inviteBaseUrl) db.inviteBaseUrl = remote.inviteBaseUrl;
-        if (remote.nextUserId) db.nextUserId = Math.max(db.nextUserId, Number(remote.nextUserId));
-        if (remote.usersDirectory) db.usersDirectory = Object.assign({}, db.usersDirectory, remote.usersDirectory);
+        if (remote.usersDirectory) db.usersDirectory = Object.assign({}, remote.usersDirectory, db.usersDirectory);
+        let maxDirId = 8540;
+        for (const k of Object.keys(db.usersDirectory || {})) {
+          const n = extractNumericId(db.usersDirectory[k] && db.usersDirectory[k].uid);
+          if (n > maxDirId) maxDirId = n;
+        }
+        db.nextUserId = Math.max(8541, Number(db.nextUserId) || 8541, Number(remote.nextUserId) || 8541, maxDirId + 1);
         if (typeof remote.dailyPct === "number") db.dailyPct = remote.dailyPct;
         if (typeof remote.multiplierX === "number") db.multiplierX = remote.multiplierX;
         if (typeof remote.walletBalance === "number") db.walletBalance = remote.walletBalance;
@@ -950,10 +992,9 @@
         return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
       }
       const refCode = (document.getElementById("authRefCode").value || "").trim().toUpperCase();
-      const numId = Math.max(8000, Number(db.nextUserId) || 8541);
-      db.nextUserId = numId + 1;
+      const numId = getNextUniqueUserId();
       const pwHash = await hashPassword(pw);
-      db.usersDirectory[cleanEmail] = {
+      const newUser = {
         uid: `XP${numId}`,
         name: customName,
         email: cleanEmail,
@@ -963,10 +1004,12 @@
         referrals: [],
         claimedMonths: []
       };
+      db.usersDirectory[cleanEmail] = newUser;
       db.activeEmail = cleanEmail;
       document.getElementById("authPassword").value = "";
       save();
-      toast(`Account created • ${db.usersDirectory[cleanEmail].uid}`);
+      syncUserAndCounterToFirebase(cleanEmail, newUser);
+      toast(`Account created • ${newUser.uid}`);
     }
 
     function loginOrCreateUser(email, customName, photoUrl) {
@@ -977,14 +1020,17 @@
         if (isBatchFull()) {
           return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
         }
-        const numId = Math.max(8000, Number(db.nextUserId) || 8541);
-        db.nextUserId = numId + 1;
+        const numId = getNextUniqueUserId();
         const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
-        db.usersDirectory[cleanEmail] = { uid: `XP${numId}`, name: (customName || fallbackName).trim() || "User", email: cleanEmail, referredBy: refCode || "", avatar: photoUrl || "", referrals: [], claimedMonths: [] };
-      } else {
-        if (customName && customName.trim()) db.usersDirectory[cleanEmail].name = customName.trim();
-        if (photoUrl && !db.usersDirectory[cleanEmail].avatar) db.usersDirectory[cleanEmail].avatar = photoUrl;
+        const newUser = { uid: `XP${numId}`, name: (customName || fallbackName).trim() || "User", email: cleanEmail, referredBy: refCode || "", avatar: photoUrl || "", referrals: [], claimedMonths: [] };
+        db.usersDirectory[cleanEmail] = newUser;
+        db.activeEmail = cleanEmail; save();
+        syncUserAndCounterToFirebase(cleanEmail, newUser);
+        toast(`Signed in • ${newUser.uid}`);
+        return;
       }
+      if (customName && customName.trim()) db.usersDirectory[cleanEmail].name = customName.trim();
+      if (photoUrl && !db.usersDirectory[cleanEmail].avatar) db.usersDirectory[cleanEmail].avatar = photoUrl;
       db.activeEmail = cleanEmail; save(); toast(`Signed in • ${db.usersDirectory[cleanEmail].uid}`);
     }
 

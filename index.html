@@ -650,6 +650,14 @@
         <small style="font-weight:900;">Withdrawals Verification (Min 24h Approval)</small>
         <div id="admWds"></div>
       </div>
+
+      <div class="card" style="padding:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <small style="font-weight:900;">Audit Ledger (Firebase xspot_audit_ledger)</small>
+          <button class="mini" style="background:#0f172a; color:#fff;" type="button" onclick="exportAuditCsv()">Export CSV</button>
+        </div>
+        <div id="admAuditLedger" style="margin-top:6px;"></div>
+      </div>
     </div>
   </div>
 
@@ -788,20 +796,26 @@
           maxUsers: payload.maxUsers
         });
       },
+      appendAuditEntry: async (entry) => {
+        if (!auth.currentUser || !entry || !entry.id) return;
+        await set(ref(rtdb, `xspot_audit_ledger/${entry.id}`), entry);
+      },
       loadStateAndUser: async (email) => {
         if (!auth.currentUser) return null;
         const key = email ? userKeyFromEmail(email) : null;
-        const [metaSnap, stateSnap, userSnap, recordSnap] = await Promise.all([
+        const [metaSnap, stateSnap, userSnap, recordSnap, auditSnap] = await Promise.all([
           get(ref(rtdb, "xspot_meta")).catch(() => null),
           get(ref(rtdb, "xspot_state")).catch(() => null),
           key ? get(ref(rtdb, `xspot_users/${key}`)).catch(() => null) : Promise.resolve(null),
-          key ? get(ref(rtdb, `xspot_user_records/${key}`)).catch(() => null) : Promise.resolve(null)
+          key ? get(ref(rtdb, `xspot_user_records/${key}`)).catch(() => null) : Promise.resolve(null),
+          get(ref(rtdb, "xspot_audit_ledger")).catch(() => null)
         ]);
         return {
           meta: metaSnap && metaSnap.exists() ? metaSnap.val() : null,
           state: stateSnap && stateSnap.exists() ? stateSnap.val() : null,
           user: userSnap && userSnap.exists() ? userSnap.val() : null,
-          record: recordSnap && recordSnap.exists() ? recordSnap.val() : null
+          record: recordSnap && recordSnap.exists() ? recordSnap.val() : null,
+          auditLedger: auditSnap && auditSnap.exists() ? auditSnap.val() : null
         };
       },
       allocateAtomicId
@@ -850,6 +864,7 @@
       nextUserId: 8541,
       usersDirectory: {},
       userRecords: {},
+      auditLedger: [],
       activeEmail: null,
       dailyPct: 5,
       multiplierX: 5,
@@ -870,6 +885,7 @@
     db.nextUserId = Math.max(8541, Number(db.nextUserId) || 8541);
     db.usersDirectory = db.usersDirectory || {};
     db.userRecords = db.userRecords || {};
+    db.auditLedger = Array.isArray(db.auditLedger) ? db.auditLedger : [];
     db.activeDepositChain = "BEP-20";
     db.depositAddresses = { "BEP-20": (db.depositAddresses && db.depositAddresses["BEP-20"]) || DEFAULT_BEP20_ADDR };
 
@@ -971,6 +987,50 @@
       return { rate: 5, bonus: pool * 0.05, label: "5% Slab ($500–$1,000)" };
     }
 
+    function appendAuditLog(action, payload) {
+      const id = `AUD_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const adminUser = currentUser();
+      const entry = Object.assign({
+        id,
+        action,
+        actor: adminUser ? adminUser.email : "admin",
+        createdAt: new Date().toISOString(),
+        ts: Date.now()
+      }, payload || {});
+      db.auditLedger.unshift(entry);
+      if (db.auditLedger.length > 1000) db.auditLedger = db.auditLedger.slice(0, 1000);
+      localStorage.setItem("xspot_xp_v1", JSON.stringify(db));
+      if (window._xspotAuth && window._xspotAuth.appendAuditEntry) {
+        window._xspotAuth.appendAuditEntry(entry).catch(() => {});
+      }
+      return entry;
+    }
+
+    function csvEscape(v) {
+      const s = String(v === undefined || v === null ? "" : v);
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+
+    function exportAuditCsv() {
+      const rows = Array.isArray(db.auditLedger) ? db.auditLedger : [];
+      if (!rows.length) return toast("No audit records to export");
+      const headers = ["id", "createdAt", "action", "actor", "uid", "email", "amount", "fee", "net", "chain", "txid", "dest", "payoutTxid", "note"];
+      const lines = [headers.map(csvEscape).join(",")];
+      for (const r of rows) {
+        lines.push(headers.map(h => csvEscape(r[h])).join(","));
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `xspot_audit_ledger_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast("Audit CSV exported");
+    }
+
     function buildStatePayload() {
       return {
         updatedAt: Date.now(),
@@ -1021,6 +1081,19 @@
           if (Array.isArray(remote.deposits) && remote.deposits.length > db.deposits.length) db.deposits = remote.deposits;
           if (Array.isArray(remote.withdrawals) && remote.withdrawals.length > db.withdrawals.length) db.withdrawals = remote.withdrawals;
           if (Array.isArray(remote.investments) && remote.investments.length > db.investments.length) db.investments = remote.investments;
+        }
+        if (data.auditLedger && typeof data.auditLedger === "object") {
+          const remoteEntries = Object.values(data.auditLedger).filter(Boolean);
+          const mergedMap = new Map();
+          for (const item of db.auditLedger) {
+            if (item && item.id) mergedMap.set(item.id, item);
+          }
+          for (const item of remoteEntries) {
+            if (item && item.id) mergedMap.set(item.id, item);
+          }
+          db.auditLedger = Array.from(mergedMap.values())
+            .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0))
+            .slice(0, 1000);
         }
         if (data.user && data.user.email) {
           db.usersDirectory[data.user.email] = Object.assign({}, db.usersDirectory[data.user.email] || {}, data.user);
@@ -1462,15 +1535,63 @@
     function saveFirebaseUrl() { db.firebaseDbUrl = document.getElementById("admFirebaseUrl").value.trim() || DEFAULT_FIREBASE_URL; save(); toast(db.firebaseDbUrl ? "Firebase URL connected" : "Firebase URL cleared"); }
     function saveDepositConfig() { const bep = document.getElementById("admAddrBep20").value.trim(); if (!bep) return toast("Enter a valid BEP-20 USDT address"); db.activeDepositChain = "BEP-20"; db.depositAddresses = { "BEP-20": bep }; save(); toast("BEP-20 USDT address saved"); }
     function saveAdminRates() { const pct = Number(document.getElementById("admPct").value); const mult = Number(document.getElementById("admMult").value); if (isNaN(pct) || pct < 0 || isNaN(mult) || mult <= 0) return toast("Enter valid rates"); db.dailyPct = pct; db.multiplierX = mult; save(); toast(`Set ${pct}% • ${mult}X`); }
-    function actDep(id, ok) { const d = db.deposits.find(x => x.id === id); if (!d || d.status !== "Pending") return; d.status = ok ? "Approved" : "Rejected"; if (ok) db.walletBalance += Number(d.amt || 0); save(); toast(ok ? `Approved $${d.amt} → Live & Wallet` : `Rejected $${d.amt}`); }
+    function actDep(id, ok) {
+      const d = db.deposits.find(x => x.id === id); if (!d || d.status !== "Pending") return;
+      d.status = ok ? "Approved" : "Rejected";
+      if (ok) db.walletBalance += Number(d.amt || 0);
+      appendAuditLog(ok ? "DEPOSIT_APPROVED" : "DEPOSIT_REJECTED", {
+        uid: formatXpId(d.uid),
+        email: d.email || "",
+        amount: Number(d.amt || 0),
+        fee: 0,
+        net: Number(d.amt || 0),
+        chain: d.chain || "BEP-20",
+        txid: d.txid || "",
+        dest: d.toAddress || "",
+        payoutTxid: "",
+        note: `Deposit #${d.id} ${d.status}`
+      });
+      save();
+      toast(ok ? `Approved $${d.amt} → Live & Wallet` : `Rejected $${d.amt}`);
+    }
     function actWd(id, ok) {
       const w = db.withdrawals.find(x => x.id === id); if (!w || w.status !== "Pending") return;
       if (ok) {
         if (Number(w.amt) > Number(db.withdrawable)) return toast(`Verify failed: Withdrawable is $${Number(db.withdrawable).toFixed(2)}`);
+        const payoutTxid = (prompt("Enter Payout TxID / Hash (Trust Wallet / Exchange):") || "").trim();
         db.withdrawable = Math.max(0, Number(db.withdrawable) - Number(w.amt));
-        w.status = "Approved"; save(); toast(`Approved $${Number(w.amt).toFixed(2)} withdrawal`);
+        w.status = "Approved";
+        w.payoutTxid = payoutTxid;
+        appendAuditLog("WITHDRAW_APPROVED", {
+          uid: formatXpId(w.uid),
+          email: w.email || "",
+          amount: Number(w.amt || 0),
+          fee: Number(w.fee || 0),
+          net: Number(w.net || 0),
+          chain: w.chain || "BEP-20",
+          txid: "",
+          dest: w.dest || "",
+          payoutTxid,
+          note: `Withdraw #${w.id} Approved`
+        });
+        save();
+        toast(`Approved $${Number(w.amt).toFixed(2)} withdrawal`);
       } else {
-        w.status = "Rejected"; save(); toast(`Rejected $${Number(w.amt).toFixed(2)} withdrawal`);
+        w.status = "Rejected";
+        appendAuditLog("WITHDRAW_REJECTED", {
+          uid: formatXpId(w.uid),
+          email: w.email || "",
+          amount: Number(w.amt || 0),
+          fee: Number(w.fee || 0),
+          net: Number(w.net || 0),
+          chain: w.chain || "BEP-20",
+          txid: "",
+          dest: w.dest || "",
+          payoutTxid: "",
+          note: `Withdraw #${w.id} Rejected`
+        });
+        save();
+        toast(`Rejected $${Number(w.amt).toFixed(2)} withdrawal`);
       }
     }
 
@@ -1546,8 +1667,13 @@
       document.getElementById("admWds").innerHTML = db.withdrawals.map(w => {
         const hasEnough = Number(db.withdrawable) >= Number(w.amt);
         const verifyTag = hasEnough ? `<span class="tag approved">Verified OK</span>` : `<span class="tag rejected">Shortfall</span>`;
-        return `<div class="row"><div><strong>$${Number(w.amt).toFixed(2)}</strong> ${verifyTag}<small style="display:block; font-weight:800;">Gmail: ${w.email || "N/A"}</small><small style="display:block; font-weight:800;">Name: ${w.name || "User"} • ID: #${formatXpId(w.uid)}</small><small style="display:block; color:var(--muted);">Invested: $${Number(w.snapshotInvested || 0).toFixed(2)} • Ready: $${Number(db.withdrawable).toFixed(2)} • ${w.chain || "BEP-20"} • ${w.dest}</small></div><div>${w.status === "Pending" ? `<button class="mini" style="background:#10b981;color:#fff;" onclick="actWd(${w.id},true)">Verify & OK</button><button class="mini" style="background:#e11d48;color:#fff;" onclick="actWd(${w.id},false)">Reject</button>` : `<span class="tag ${w.status.toLowerCase()}">${w.status}</span>`}</div></div>`;
+        return `<div class="row"><div><strong>$${Number(w.amt).toFixed(2)}</strong> ${verifyTag}<small style="display:block; font-weight:800;">Gmail: ${w.email || "N/A"}</small><small style="display:block; font-weight:800;">Name: ${w.name || "User"} • ID: #${formatXpId(w.uid)}</small><small style="display:block; color:var(--muted);">Invested: $${Number(w.snapshotInvested || 0).toFixed(2)} • Ready: $${Number(db.withdrawable).toFixed(2)} • ${w.chain || "BEP-20"} • ${w.dest}</small>${w.payoutTxid ? `<small style="display:block; color:#059669; font-weight:800;">Payout TxID: ${w.payoutTxid}</small>` : ""}</div><div>${w.status === "Pending" ? `<button class="mini" style="background:#10b981;color:#fff;" onclick="actWd(${w.id},true)">Verify & OK</button><button class="mini" style="background:#e11d48;color:#fff;" onclick="actWd(${w.id},false)">Reject</button>` : `<span class="tag ${w.status.toLowerCase()}">${w.status}</span>`}</div></div>`;
       }).join("") || `<small>None</small>`;
+
+      const auditRows = Array.isArray(db.auditLedger) ? db.auditLedger.slice(0, 25) : [];
+      document.getElementById("admAuditLedger").innerHTML = auditRows.length
+        ? auditRows.map(a => `<div class="row"><div><strong>${a.action}</strong> • $${Number(a.amount || 0).toFixed(2)}<small style="display:block; color:var(--muted);">${a.uid || ""} • ${a.chain || ""} • ${a.createdAt || ""}</small>${a.payoutTxid ? `<small style="display:block; color:#059669; font-weight:800;">Payout TxID: ${a.payoutTxid}</small>` : ""}</div><span class="tag ${String(a.action || "").includes("APPROVED") ? "approved" : "rejected"}">${a.id.slice(-6)}</span></div>`).join("")
+        : `<small>No audit entries yet.</small>`;
     }
 
     render();

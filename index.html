@@ -84,14 +84,10 @@
     .app-shell { display: none; }
     .app-shell.active { display: block; }
 
-    .auth-tabs {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-      margin-bottom: 12px;
-    }
+    .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
     .auth-tab {
       border: 2px solid #cbd5e1; border-radius: 14px; padding: 10px 12px;
-      background: #f8fafc; color: var(--muted); font-size: 13px; font-weight: 900;
-      cursor: pointer;
+      background: #f8fafc; color: var(--muted); font-size: 13px; font-weight: 900; cursor: pointer;
     }
     .auth-tab.active[data-mode="signin"] { background: #059669; border-color: #059669; color: #fff; }
     .auth-tab.active[data-mode="signup"] { background: #0284c7; border-color: #0284c7; color: #fff; }
@@ -304,13 +300,13 @@
         <div class="corner-logo" style="margin:0 auto 10px;"><span class="xspot-pill-label">X-Spot</span></div>
         <div class="tri-3d" style="font-size:26px;">X-Spot</div>
         <div style="font-size:12px; font-weight:800; color:var(--muted); margin:6px 0 16px;" id="batchCapacityBanner">
-          Limited Batch Access • Sign in or Sign up with Google
+          Global Batch Access • Sign in or Sign up with Google
         </div>
         <button class="btn-3d b-google" type="button" onclick="continueWithGoogle()">
           <span class="g-badge">G</span>
           <span>Continue with Google</span>
         </button>
-        <div class="divider">or Sign In / Sign Up with Gmail &amp; Password</div>
+        <div class="divider">or Sign In / Sign Up with Email &amp; Password</div>
 
         <div class="auth-tabs" role="tablist">
           <button type="button" class="auth-tab active" data-mode="signin" id="tabSignIn" onclick="switchAuthMode('signin')">SIGN IN</button>
@@ -597,7 +593,7 @@
         <button class="mini" style="background:#0f172a; color:#fff;" onclick="closeAdmin()">Close</button>
       </div>
       <div class="grid-2" style="margin-top:0; margin-bottom:10px;">
-        <div class="stat-box"><small>Users / Cap</small><strong id="admUsers">0 / 200</strong></div>
+        <div class="stat-box"><small>Users / Cap</small><strong id="admUsers">0 / 1000000</strong></div>
         <div class="stat-box"><small>Total Pool</small><strong id="admPool">$0.00</strong></div>
       </div>
       <div class="grid-3" style="margin-top:0; margin-bottom:12px;">
@@ -607,13 +603,13 @@
       </div>
 
       <div class="card" style="padding:12px;">
-        <small style="font-weight:900;">Batch User Cap (100–200 Recommended)</small>
-        <input type="number" id="admMaxUsers" min="1" max="5000" step="1" placeholder="200" style="margin-top:6px;" />
+        <small style="font-weight:900;">Batch User Cap (8541+ Unlimited Scale)</small>
+        <input type="number" id="admMaxUsers" min="1" max="10000000" step="1" placeholder="1000000" style="margin-top:6px;" />
         <button class="mini" style="background:#0f172a; color:#fff; margin-top:8px; padding:8px 14px;" onclick="saveUserCap()">Save User Cap</button>
       </div>
 
       <div class="card" style="padding:12px;">
-        <small style="font-weight:900;">Custom Invite Link (No GitHub/io text in share msg)</small>
+        <small style="font-weight:900;">Custom Invite Link</small>
         <input type="text" id="admInviteBase" placeholder="https://x-spot.app/join" style="margin-top:6px;" />
         <button class="mini" style="background:#0284c7; color:#fff; margin-top:8px; padding:8px 14px;" onclick="saveInviteBase()">Save Invite Link</button>
       </div>
@@ -771,11 +767,17 @@
           authActionBusy = false;
         }
       },
-      syncUserProfile: async (email, userObj) => {
+      syncUserProfile: async (email, userObj, userRecord) => {
         if (!auth.currentUser || !email) return;
         const key = userKeyFromEmail(email);
-        await set(ref(rtdb, `xspot_users/${key}`), userObj);
-        await update(ref(rtdb, "xspot_meta"), { updatedAt: Date.now() });
+        const writes = [
+          set(ref(rtdb, `xspot_users/${key}`), userObj),
+          update(ref(rtdb, "xspot_meta"), { updatedAt: Date.now() })
+        ];
+        if (userRecord) {
+          writes.push(set(ref(rtdb, `xspot_user_records/${key}`), userRecord));
+        }
+        await Promise.all(writes);
       },
       syncState: async (payload) => {
         if (!auth.currentUser) return;
@@ -788,15 +790,18 @@
       },
       loadStateAndUser: async (email) => {
         if (!auth.currentUser) return null;
-        const [metaSnap, stateSnap, userSnap] = await Promise.all([
+        const key = email ? userKeyFromEmail(email) : null;
+        const [metaSnap, stateSnap, userSnap, recordSnap] = await Promise.all([
           get(ref(rtdb, "xspot_meta")).catch(() => null),
           get(ref(rtdb, "xspot_state")).catch(() => null),
-          email ? get(ref(rtdb, `xspot_users/${userKeyFromEmail(email)}`)).catch(() => null) : Promise.resolve(null)
+          key ? get(ref(rtdb, `xspot_users/${key}`)).catch(() => null) : Promise.resolve(null),
+          key ? get(ref(rtdb, `xspot_user_records/${key}`)).catch(() => null) : Promise.resolve(null)
         ]);
         return {
           meta: metaSnap && metaSnap.exists() ? metaSnap.val() : null,
           state: stateSnap && stateSnap.exists() ? stateSnap.val() : null,
-          user: userSnap && userSnap.exists() ? userSnap.val() : null
+          user: userSnap && userSnap.exists() ? userSnap.val() : null,
+          record: recordSnap && recordSnap.exists() ? recordSnap.val() : null
         };
       },
       allocateAtomicId
@@ -822,6 +827,7 @@
     const DEFAULT_FIREBASE_URL = "https://x-spot-14d25-default-rtdb.asia-southeast1.firebasedatabase.app";
     const DEFAULT_BEP20_ADDR = "0xc82F395FFCaF817dda2D1A04f13898807EE2D2F4";
     const DEFAULT_INVITE_BASE = `${window.location.origin}${window.location.pathname}`;
+    const DEFAULT_MAX_USERS = 1000000;
     const MIN_DEP = 5;
     const MAX_DEP = 1000;
     const MIN_WD = 10;
@@ -840,9 +846,10 @@
       adminPasscode: DEFAULT_ADMIN_PASS,
       firebaseDbUrl: DEFAULT_FIREBASE_URL,
       inviteBaseUrl: DEFAULT_INVITE_BASE,
-      maxUsers: 200,
+      maxUsers: DEFAULT_MAX_USERS,
       nextUserId: 8541,
       usersDirectory: {},
+      userRecords: {},
       activeEmail: null,
       dailyPct: 5,
       multiplierX: 5,
@@ -859,9 +866,10 @@
     db.adminPasscode = db.adminPasscode || DEFAULT_ADMIN_PASS;
     db.firebaseDbUrl = db.firebaseDbUrl || DEFAULT_FIREBASE_URL;
     db.inviteBaseUrl = db.inviteBaseUrl || DEFAULT_INVITE_BASE;
-    db.maxUsers = Math.max(1, Number(db.maxUsers) || 200);
+    db.maxUsers = Math.max(1, Number(db.maxUsers) || DEFAULT_MAX_USERS);
     db.nextUserId = Math.max(8541, Number(db.nextUserId) || 8541);
     db.usersDirectory = db.usersDirectory || {};
+    db.userRecords = db.userRecords || {};
     db.activeDepositChain = "BEP-20";
     db.depositAddresses = { "BEP-20": (db.depositAddresses && db.depositAddresses["BEP-20"]) || DEFAULT_BEP20_ADDR };
 
@@ -933,6 +941,27 @@
       u.claimedMonths = Array.isArray(u.claimedMonths) ? u.claimedMonths : [];
       return u;
     }
+    function userRecordKey(email) {
+      return encodeURIComponent(String(email || "").trim().toLowerCase().replace(/\./g, "_"));
+    }
+    function getCurrentUserRecord() {
+      const u = currentUser();
+      if (!u || !u.email) return null;
+      const k = userRecordKey(u.email);
+      if (!db.userRecords[k]) {
+        db.userRecords[k] = {
+          uid: u.uid,
+          email: u.email,
+          walletBalance: Number(db.walletBalance) || 0,
+          withdrawable: Number(db.withdrawable) || 0,
+          investments: Array.isArray(db.investments) ? db.investments.slice() : [],
+          deposits: Array.isArray(db.deposits) ? db.deposits.slice() : [],
+          withdrawals: Array.isArray(db.withdrawals) ? db.withdrawals.slice() : [],
+          updatedAt: Date.now()
+        };
+      }
+      return db.userRecords[k];
+    }
     function calcPoolSlab(activePool) {
       const pool = Math.min(1000, Math.max(0, Number(activePool) || 0));
       if (pool <= 0) return { rate: 0, bonus: 0, label: "0% Slab" };
@@ -963,10 +992,12 @@
     async function syncToFirebase() {
       if (!window._xspotAuth || !window._xspotAuth.syncState) return;
       try {
-        await window._xspotAuth.syncState(buildStatePayload());
         const u = currentUser();
+        const rec = getCurrentUserRecord();
+        if (rec) rec.updatedAt = Date.now();
+        await window._xspotAuth.syncState(buildStatePayload());
         if (u && u.email) {
-          await window._xspotAuth.syncUserProfile(u.email, u);
+          await window._xspotAuth.syncUserProfile(u.email, u, rec);
         }
       } catch (_) {}
     }
@@ -974,26 +1005,37 @@
     async function loadFromFirebase(email) {
       if (!window._xspotAuth || !window._xspotAuth.loadStateAndUser) return;
       try {
-        const data = await window._xspotAuth.loadStateAndUser(email || db.activeEmail);
+        const targetEmail = email || db.activeEmail;
+        const data = await window._xspotAuth.loadStateAndUser(targetEmail);
         if (!data) return;
         const remote = data.state;
         if (remote) {
           if (remote.maxUsers) db.maxUsers = Math.max(1, Number(remote.maxUsers));
           if (remote.inviteBaseUrl) db.inviteBaseUrl = remote.inviteBaseUrl;
           if (remote.usersDirectory && typeof remote.usersDirectory === "object") {
-            db.usersDirectory = Object.assign({}, db.usersDirectory, remote.usersDirectory);
+            db.usersDirectory = Object.assign({}, remote.usersDirectory, db.usersDirectory);
           }
           if (typeof remote.dailyPct === "number") db.dailyPct = remote.dailyPct;
           if (typeof remote.multiplierX === "number") db.multiplierX = remote.multiplierX;
-          if (typeof remote.walletBalance === "number") db.walletBalance = remote.walletBalance;
-          if (typeof remote.withdrawable === "number") db.withdrawable = remote.withdrawable;
           if (remote.depositAddresses) db.depositAddresses = remote.depositAddresses;
-          if (Array.isArray(remote.deposits) && remote.deposits.length) db.deposits = remote.deposits;
-          if (Array.isArray(remote.withdrawals) && remote.withdrawals.length) db.withdrawals = remote.withdrawals;
-          if (Array.isArray(remote.investments) && remote.investments.length) db.investments = remote.investments;
+          if (Array.isArray(remote.deposits) && remote.deposits.length > db.deposits.length) db.deposits = remote.deposits;
+          if (Array.isArray(remote.withdrawals) && remote.withdrawals.length > db.withdrawals.length) db.withdrawals = remote.withdrawals;
+          if (Array.isArray(remote.investments) && remote.investments.length > db.investments.length) db.investments = remote.investments;
         }
         if (data.user && data.user.email) {
           db.usersDirectory[data.user.email] = Object.assign({}, db.usersDirectory[data.user.email] || {}, data.user);
+        }
+        if (data.record && targetEmail) {
+          const k = userRecordKey(targetEmail);
+          const localRec = db.userRecords[k];
+          if (!localRec || (Number(data.record.updatedAt || 0) >= Number(localRec.updatedAt || 0))) {
+            db.userRecords[k] = data.record;
+            if (typeof data.record.walletBalance === "number") db.walletBalance = data.record.walletBalance;
+            if (typeof data.record.withdrawable === "number") db.withdrawable = data.record.withdrawable;
+            if (Array.isArray(data.record.investments)) db.investments = data.record.investments;
+            if (Array.isArray(data.record.deposits)) db.deposits = data.record.deposits;
+            if (Array.isArray(data.record.withdrawals)) db.withdrawals = data.record.withdrawals;
+          }
         }
         if (data.meta && typeof data.meta.nextUserId === "number") {
           db.nextUserId = Math.max(db.nextUserId, data.meta.nextUserId);
@@ -1003,7 +1045,20 @@
       } catch (_) {}
     }
 
-    function save() { localStorage.setItem("xspot_xp_v1", JSON.stringify(db)); syncToFirebase(); render(); }
+    function save() {
+      const rec = getCurrentUserRecord();
+      if (rec) {
+        rec.walletBalance = Number(db.walletBalance) || 0;
+        rec.withdrawable = Number(db.withdrawable) || 0;
+        rec.investments = db.investments.slice();
+        rec.deposits = db.deposits.slice();
+        rec.withdrawals = db.withdrawals.slice();
+        rec.updatedAt = Date.now();
+      }
+      localStorage.setItem("xspot_xp_v1", JSON.stringify(db));
+      syncToFirebase();
+      render();
+    }
     function toast(msg) { const el = document.getElementById("toast"); el.textContent = msg; el.style.display = "block"; setTimeout(() => (el.style.display = "none"), 2400); }
     window.toast = toast;
     function goTab(id) { document.querySelectorAll(".page").forEach(p => p.classList.remove("active")); document.querySelectorAll(".f-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === id)); document.getElementById(id).classList.add("active"); }
@@ -1011,7 +1066,7 @@
     function toggleLiveCard() { liveCardOpen = !liveCardOpen; document.getElementById("liveStageCard").classList.toggle("open", liveCardOpen); }
 
     function isBatchFull() {
-      return Object.keys(db.usersDirectory || {}).length >= Number(db.maxUsers || 200);
+      return Object.keys(db.usersDirectory || {}).length >= Number(db.maxUsers || DEFAULT_MAX_USERS);
     }
 
     function startInvestment() {
@@ -1381,7 +1436,7 @@
         taps = 0;
         const p = prompt("Admin Security Code:");
         if (p === (db.adminPasscode || DEFAULT_ADMIN_PASS)) {
-          document.getElementById("admMaxUsers").value = db.maxUsers || 200;
+          document.getElementById("admMaxUsers").value = db.maxUsers || DEFAULT_MAX_USERS;
           document.getElementById("admInviteBase").value = db.inviteBaseUrl || DEFAULT_INVITE_BASE;
           document.getElementById("admNewPass").value = db.adminPasscode || DEFAULT_ADMIN_PASS;
           document.getElementById("admFirebaseUrl").value = db.firebaseDbUrl || DEFAULT_FIREBASE_URL;
@@ -1395,7 +1450,7 @@
     function closeAdmin() { document.getElementById("adminModal").classList.remove("open"); }
     function saveUserCap() {
       const cap = Number(document.getElementById("admMaxUsers").value);
-      if (!cap || cap < 1 || cap > 5000) return toast("Enter valid user cap (1–5000)");
+      if (!cap || cap < 1 || cap > 10000000) return toast("Enter valid user cap (1–10000000)");
       db.maxUsers = Math.round(cap); save(); toast(`User cap set to ${db.maxUsers}`);
     }
     function saveInviteBase() {

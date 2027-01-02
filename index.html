@@ -321,7 +321,7 @@
           <input type="text" id="authName" placeholder="Your Full Name (required for Sign Up)" autocomplete="name" />
         </div>
 
-        <input type="email" id="authGmail" placeholder="Enter your Gmail (example@gmail.com)" autocomplete="email" style="margin-top:8px;" />
+        <input type="email" id="authGmail" placeholder="Enter your Email (example@gmail.com)" autocomplete="email" style="margin-top:8px;" />
         <input type="password" id="authPassword" placeholder="Enter your Password (min 6 chars)" autocomplete="current-password" style="margin-top:8px;" />
 
         <div id="signupRefField" style="display:none; margin-top:8px;">
@@ -699,6 +699,9 @@
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
 
+    let pendingSignupOpts = null;
+    let authActionBusy = false;
+
     function userKeyFromEmail(email) {
       return encodeURIComponent(String(email || "").trim().toLowerCase().replace(/\./g, "_"));
     }
@@ -718,30 +721,55 @@
 
     window._xspotAuth = {
       signInGoogle: async () => {
+        if (authActionBusy) return;
+        authActionBusy = true;
         try {
           const res = await signInWithPopup(auth, provider);
-          if (res && res.user && window.handleFirebaseUser) await window.handleFirebaseUser(res.user);
+          if (res && res.user && window.handleFirebaseUser) {
+            await window.handleFirebaseUser(res.user);
+          }
         } catch (err) {
           if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
             await signInWithRedirect(auth, provider);
           } else if (err && err.code !== "auth/popup-closed-by-user") {
-            if (window.toast) window.toast("Google Sign-In error: " + (err.message || err.code));
+            if (window.toast) window.toast("Google Sign-In error: " + (err.code || err.message));
           }
+        } finally {
+          authActionBusy = false;
         }
       },
       signOutUser: async () => {
+        pendingSignupOpts = null;
         try { await signOut(auth); } catch (_) {}
       },
       signUpEmail: async (name, email, password, refCode) => {
-        const cred = await createUserWithEmailAndPassword(auth, email, password);
-        if (name) {
-          try { await updateProfile(cred.user, { displayName: name }); } catch (_) {}
+        if (authActionBusy) return;
+        authActionBusy = true;
+        try {
+          pendingSignupOpts = { customName: name, refCode };
+          const cred = await createUserWithEmailAndPassword(auth, email, password);
+          if (name) {
+            try { await updateProfile(cred.user, { displayName: name }); } catch (_) {}
+          }
+          if (window.handleFirebaseUser) {
+            await window.handleFirebaseUser(cred.user, { customName: name, refCode, isNewSignup: true });
+          }
+        } finally {
+          authActionBusy = false;
         }
-        return window.handleFirebaseUser(cred.user, { customName: name, refCode, isNewSignup: true });
       },
       signInEmail: async (email, password) => {
-        const cred = await signInWithEmailAndPassword(auth, email, password);
-        return window.handleFirebaseUser(cred.user);
+        if (authActionBusy) return;
+        authActionBusy = true;
+        try {
+          pendingSignupOpts = null;
+          const cred = await signInWithEmailAndPassword(auth, email, password);
+          if (window.handleFirebaseUser) {
+            await window.handleFirebaseUser(cred.user);
+          }
+        } finally {
+          authActionBusy = false;
+        }
       },
       syncUserProfile: async (email, userObj) => {
         if (!auth.currentUser || !email) return;
@@ -761,26 +789,30 @@
       loadStateAndUser: async (email) => {
         if (!auth.currentUser) return null;
         const [metaSnap, stateSnap, userSnap] = await Promise.all([
-          get(ref(rtdb, "xspot_meta")),
-          get(ref(rtdb, "xspot_state")),
-          email ? get(ref(rtdb, `xspot_users/${userKeyFromEmail(email)}`)) : Promise.resolve(null)
+          get(ref(rtdb, "xspot_meta")).catch(() => null),
+          get(ref(rtdb, "xspot_state")).catch(() => null),
+          email ? get(ref(rtdb, `xspot_users/${userKeyFromEmail(email)}`)).catch(() => null) : Promise.resolve(null)
         ]);
         return {
-          meta: metaSnap.exists() ? metaSnap.val() : null,
-          state: stateSnap.exists() ? stateSnap.val() : null,
+          meta: metaSnap && metaSnap.exists() ? metaSnap.val() : null,
+          state: stateSnap && stateSnap.exists() ? stateSnap.val() : null,
           user: userSnap && userSnap.exists() ? userSnap.val() : null
         };
       },
       allocateAtomicId
     };
 
-    getRedirectResult(auth).then((res) => {
-      if (res && res.user && window.handleFirebaseUser) window.handleFirebaseUser(res.user);
+    getRedirectResult(auth).then(async (res) => {
+      if (res && res.user && window.handleFirebaseUser) {
+        await window.handleFirebaseUser(res.user);
+      }
     }).catch(() => {});
 
-    onAuthStateChanged(auth, (user) => {
+    onAuthStateChanged(auth, async (user) => {
       if (user && user.email && window.handleFirebaseUser) {
-        window.handleFirebaseUser(user);
+        const opts = pendingSignupOpts ? Object.assign({}, pendingSignupOpts, { isNewSignup: true }) : null;
+        pendingSignupOpts = null;
+        await window.handleFirebaseUser(user, opts);
       }
     });
   </script>
@@ -801,6 +833,8 @@
     let histFilter = "ALL";
     let authMode = "signin";
     let lastSharePayload = { code: "XP8541", link: "", text: "" };
+    let handleUserLock = Promise.resolve();
+    let lastHandledUidTime = { uid: "", at: 0 };
 
     const seed = {
       adminPasscode: DEFAULT_ADMIN_PASS,
@@ -946,18 +980,20 @@
         if (remote) {
           if (remote.maxUsers) db.maxUsers = Math.max(1, Number(remote.maxUsers));
           if (remote.inviteBaseUrl) db.inviteBaseUrl = remote.inviteBaseUrl;
-          if (remote.usersDirectory) db.usersDirectory = Object.assign({}, remote.usersDirectory, db.usersDirectory);
+          if (remote.usersDirectory && typeof remote.usersDirectory === "object") {
+            db.usersDirectory = Object.assign({}, db.usersDirectory, remote.usersDirectory);
+          }
           if (typeof remote.dailyPct === "number") db.dailyPct = remote.dailyPct;
           if (typeof remote.multiplierX === "number") db.multiplierX = remote.multiplierX;
           if (typeof remote.walletBalance === "number") db.walletBalance = remote.walletBalance;
           if (typeof remote.withdrawable === "number") db.withdrawable = remote.withdrawable;
           if (remote.depositAddresses) db.depositAddresses = remote.depositAddresses;
-          if (Array.isArray(remote.deposits)) db.deposits = remote.deposits;
-          if (Array.isArray(remote.withdrawals)) db.withdrawals = remote.withdrawals;
-          if (Array.isArray(remote.investments)) db.investments = remote.investments;
+          if (Array.isArray(remote.deposits) && remote.deposits.length) db.deposits = remote.deposits;
+          if (Array.isArray(remote.withdrawals) && remote.withdrawals.length) db.withdrawals = remote.withdrawals;
+          if (Array.isArray(remote.investments) && remote.investments.length) db.investments = remote.investments;
         }
         if (data.user && data.user.email) {
-          db.usersDirectory[data.user.email] = data.user;
+          db.usersDirectory[data.user.email] = Object.assign({}, db.usersDirectory[data.user.email] || {}, data.user);
         }
         if (data.meta && typeof data.meta.nextUserId === "number") {
           db.nextUserId = Math.max(db.nextUserId, data.meta.nextUserId);
@@ -992,7 +1028,7 @@
     async function signInGmail() {
       const cleanEmail = (document.getElementById("authGmail").value || "").trim().toLowerCase();
       const pw = document.getElementById("authPassword").value || "";
-      if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
+      if (!cleanEmail || !cleanEmail.includes("@")) return toast("Enter a valid email address");
       if (!pw || pw.length < 6) return toast("Enter your password (min 6 chars)");
       if (!window._xspotAuth || !window._xspotAuth.signInEmail) return toast("Auth loading, please wait...");
       try {
@@ -1008,9 +1044,9 @@
       const pw = document.getElementById("authPassword").value || "";
       const customName = (document.getElementById("authName").value || "").trim();
       if (!customName) return toast("Your Full Name is required for Sign Up");
-      if (!cleanEmail || !cleanEmail.endsWith("@gmail.com")) return toast("Enter a valid @gmail.com address");
+      if (!cleanEmail || !cleanEmail.includes("@")) return toast("Enter a valid email address");
       if (!pw || pw.length < 6) return toast("Create a password (min 6 chars)");
-      if (isBatchFull()) return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
+      if (isBatchFull() && !db.usersDirectory[cleanEmail]) return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
       if (!window._xspotAuth || !window._xspotAuth.signUpEmail) return toast("Auth loading, please wait...");
       const refCode = (document.getElementById("authRefCode").value || "").trim().toUpperCase();
       try {
@@ -1021,46 +1057,67 @@
       }
     }
 
-    window.handleFirebaseUser = async function(fbUser, opts) {
-      if (!fbUser || !fbUser.email) return;
+    window.handleFirebaseUser = function(fbUser, opts) {
+      if (!fbUser || !fbUser.email) return Promise.resolve();
       const cleanEmail = fbUser.email.trim().toLowerCase();
-      const options = opts || {};
-      await loadFromFirebase(cleanEmail);
-
-      let existing = db.usersDirectory[cleanEmail];
-      if (!existing) {
-        if (isBatchFull()) return toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
-        let maxDirId = 8540;
-        for (const k of Object.keys(db.usersDirectory || {})) {
-          const n = extractNumericId(db.usersDirectory[k] && db.usersDirectory[k].uid);
-          if (n > maxDirId) maxDirId = n;
-        }
-        const fallbackMin = Math.max(8541, Number(db.nextUserId) || 8541, maxDirId + 1);
-        let numId = fallbackMin;
-        if (window._xspotAuth && window._xspotAuth.allocateAtomicId) {
-          numId = await window._xspotAuth.allocateAtomicId(fallbackMin);
-        }
-        const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
-        const refCode = options.refCode || (document.getElementById("authRefCode").value || "").trim().toUpperCase();
-        existing = {
-          uid: `XP${numId}`,
-          name: (options.customName || fbUser.displayName || fallbackName).trim() || "User",
-          email: cleanEmail,
-          referredBy: refCode || "",
-          avatar: fbUser.photoURL || "",
-          referrals: [],
-          claimedMonths: []
-        };
-        db.usersDirectory[cleanEmail] = existing;
-        db.nextUserId = Math.max(Number(db.nextUserId) || 8541, numId + 1);
-      } else {
-        if (options.customName) existing.name = options.customName.trim();
-        if (fbUser.photoURL && !existing.avatar) existing.avatar = fbUser.photoURL;
+      const now = Date.now();
+      if (lastHandledUidTime.uid === cleanEmail && (now - lastHandledUidTime.at) < 1200 && !opts) {
+        return handleUserLock;
       }
+      lastHandledUidTime = { uid: cleanEmail, at: now };
 
-      db.activeEmail = cleanEmail;
-      save();
-      toast(`Signed in • ${existing.uid}`);
+      handleUserLock = handleUserLock.then(async () => {
+        const options = opts || {};
+        await loadFromFirebase(cleanEmail);
+
+        let existing = db.usersDirectory[cleanEmail];
+        if (!existing) {
+          if (isBatchFull()) {
+            toast(`Batch full (${db.maxUsers}/${db.maxUsers} users reached)`);
+            if (window._xspotAuth && window._xspotAuth.signOutUser) await window._xspotAuth.signOutUser();
+            db.activeEmail = null;
+            localStorage.setItem("xspot_xp_v1", JSON.stringify(db));
+            render();
+            return;
+          }
+          let maxDirId = 8540;
+          for (const k of Object.keys(db.usersDirectory || {})) {
+            const n = extractNumericId(db.usersDirectory[k] && db.usersDirectory[k].uid);
+            if (n > maxDirId) maxDirId = n;
+          }
+          const fallbackMin = Math.max(8541, Number(db.nextUserId) || 8541, maxDirId + 1);
+          let numId = fallbackMin;
+          if (window._xspotAuth && window._xspotAuth.allocateAtomicId) {
+            try {
+              numId = await window._xspotAuth.allocateAtomicId(fallbackMin);
+            } catch (_) {
+              numId = fallbackMin;
+            }
+          }
+          const fallbackName = cleanEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+          const refCode = options.refCode || (document.getElementById("authRefCode").value || "").trim().toUpperCase();
+          existing = {
+            uid: `XP${numId}`,
+            name: (options.customName || fbUser.displayName || fallbackName).trim() || "User",
+            email: cleanEmail,
+            referredBy: refCode || "",
+            avatar: fbUser.photoURL || "",
+            referrals: [],
+            claimedMonths: []
+          };
+          db.usersDirectory[cleanEmail] = existing;
+          db.nextUserId = Math.max(Number(db.nextUserId) || 8541, numId + 1);
+        } else {
+          if (options.customName) existing.name = options.customName.trim();
+          if (fbUser.photoURL && !existing.avatar) existing.avatar = fbUser.photoURL;
+        }
+
+        db.activeEmail = cleanEmail;
+        save();
+        toast(`Signed in • ${existing.uid}`);
+      }).catch(() => {});
+
+      return handleUserLock;
     };
 
     function continueWithGoogle() {
@@ -1070,6 +1127,7 @@
     function signOutGoogle() {
       if (window._xspotAuth && window._xspotAuth.signOutUser) window._xspotAuth.signOutUser();
       db.activeEmail = null;
+      lastHandledUidTime = { uid: "", at: 0 };
       switchAuthMode("signin");
       localStorage.setItem("xspot_xp_v1", JSON.stringify(db));
       render();
